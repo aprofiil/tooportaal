@@ -975,19 +975,31 @@
     }));
   }
 
-  // Managers: everyone's hours and totals for a month.
+  function personHours(x) {
+    if (!x || x.list.length === 0) return '<div class="empty">Selles kuus pole tunde lisatud.</div>';
+    return `<ul class="hours-list">
+      ${x.list.map((r) => `
+        <li>
+          <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
+          <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+          <span class="hl-acts"><button class="plain-link" data-del="${esc(r.id)}">Kustuta</button></span>
+        </li>`).join("")}
+    </ul>`;
+  }
+
+  // Managers: everyone's hours and totals for a month, or one employee's days.
   async function renderHoursAdmin() {
-    if (!state.hoursAdmin) { const n = new Date(); state.hoursAdmin = { y: n.getFullYear(), m: n.getMonth(), brigade: "", open: null }; }
+    if (!state.hoursAdmin) { const n = new Date(); state.hoursAdmin = { y: n.getFullYear(), m: n.getMonth(), person: "", open: null }; }
     const c = state.hoursAdmin;
     const [from, to] = monthRange(c.y, c.m);
     const { data: rows, error } = await sb.from("work_hours").select("*").gte("work_date", from).lte("work_date", to).order("work_date");
     if (error) throw error;
-    const inTeam = (p) => !c.brigade || (c.brigade === "none" ? !p.brigade_id : p.brigade_id === c.brigade);
     const byUser = {};
     rows.forEach((r) => { (byUser[r.user_id] = byUser[r.user_id] || []).push(r); });
-    const people = Object.values(state.people)
-      .filter((p) => (p.role !== "admin" || byUser[p.id]) && inTeam(p))
-      .sort(byName)
+    const everyone = Object.values(state.people).filter((p) => p.role !== "admin" || byUser[p.id]).sort(byName);
+    if (c.person && !everyone.some((p) => p.id === c.person)) c.person = "";
+    const people = everyone
+      .filter((p) => !c.person || p.id === c.person)
       .map((p) => ({ p, list: byUser[p.id] || [], total: (byUser[p.id] || []).reduce((s, r) => s + Number(r.hours), 0) }));
     const grand = people.reduce((s, x) => s + x.total, 0);
     const withHours = people.filter((x) => x.list.length).length;
@@ -999,20 +1011,19 @@
       </div>
       <div class="hours-total card">
         ${monthBar(c)}
-        <div class="total-big"><span>${fmtH(grand)}</span><small>kokku, ${withHours} töötajat</small></div>
-        <label class="team-pick hours-team"><span class="sr-only">Meeskond</span>
-          <select id="h-team">
-            <option value="">Kõik meeskonnad</option>
-            ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
-            <option value="none" ${c.brigade === "none" ? "selected" : ""}>Meeskonnata</option>
+        <label class="team-pick hours-team"><span class="sr-only">Töötaja</span>
+          <select id="h-person">
+            <option value="">Kõik töötajad</option>
+            ${everyone.map((p) => `<option value="${esc(p.id)}" ${c.person === p.id ? "selected" : ""}>${esc(p.full_name || p.email)}</option>`).join("")}
           </select></label>
+        <div class="total-big"><span>${fmtH(grand)}</span><small>${c.person ? esc(personName(c.person)) + ", " + daysWord(people[0] ? people[0].list.length : 0) : "kokku, " + withHours + " töötajat"}</small></div>
       </div>
-      ${people.length === 0 ? '<div class="empty">Siin pole töötajaid.</div>' : `
+      ${c.person ? personHours(people[0]) : people.length === 0 ? '<div class="empty">Töötajaid pole veel.</div>' : `
       <ul class="hours-people">
         ${people.map((x) => `
           <li class="card${c.open === x.p.id ? " is-open" : ""}">
             <button type="button" class="hp-head" data-open="${esc(x.p.id)}" aria-expanded="${c.open === x.p.id}">
-              <span class="hp-name"><strong>${esc(x.p.full_name || x.p.email)}</strong><span>${esc(brigadeName(x.p.brigade_id) || "Meeskonnata")}, ${daysWord(x.list.length)}</span></span>
+              <span class="hp-name"><strong>${esc(x.p.full_name || x.p.email)}</strong><span>${daysWord(x.list.length)}</span></span>
               <span class="hp-total${x.total ? "" : " is-zero"}">${fmtH(x.total)}</span>
               <span class="agenda-go" aria-hidden="true">${c.open === x.p.id ? "&#8964;" : "&rsaquo;"}</span>
             </button>
@@ -1029,7 +1040,7 @@
       </ul>`}`;
 
     bindMonth(c, renderHoursAdmin);
-    main.querySelector("#h-team").addEventListener("change", (e) => { c.brigade = e.target.value; c.open = null; renderHoursAdmin(); });
+    main.querySelector("#h-person").addEventListener("change", (e) => { c.person = e.target.value; c.open = null; renderHoursAdmin(); });
     main.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
       c.open = c.open === b.dataset.open ? null : b.dataset.open; renderHoursAdmin();
     }));
@@ -1043,16 +1054,16 @@
     if (csv) csv.addEventListener("click", () => {
       const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
       const num = (n) => String(Number(n)).replace(".", ",");
-      const lines = [["Töötaja", "Meeskond", "Kuupäev", "Tunnid", "Märkus"].map(q).join(";")];
+      const lines = [["Töötaja", "Kuupäev", "Tunnid", "Märkus"].map(q).join(";")];
       people.forEach((x) => {
-        x.list.forEach((r) => lines.push([x.p.full_name || x.p.email, brigadeName(x.p.brigade_id), r.work_date.split("-").reverse().join("."), num(r.hours), r.note].map(q).join(";")));
-        if (x.list.length) lines.push([x.p.full_name || x.p.email, "", "KOKKU", num(x.total), ""].map(q).join(";"));
+        x.list.forEach((r) => lines.push([x.p.full_name || x.p.email, r.work_date.split("-").reverse().join("."), num(r.hours), r.note].map(q).join(";")));
+        if (x.list.length) lines.push([x.p.full_name || x.p.email, "KOKKU", num(x.total), ""].map(q).join(";"));
       });
-      lines.push(["KÕIK KOKKU", "", "", num(grand), ""].map(q).join(";"));
+      lines.push([c.person ? "KOKKU" : "KÕIK KOKKU", "", num(grand), ""].map(q).join(";"));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `tootunnid-${c.y}-${String(c.m + 1).padStart(2, "0")}.csv`;
+      a.download = `tootunnid-${c.y}-${String(c.m + 1).padStart(2, "0")}${c.person ? "-" + (personName(c.person) || "").replace(/[^\p{L}\p{N}]+/gu, "-") : ""}.csv`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
