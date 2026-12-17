@@ -118,6 +118,18 @@
   const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "plaan", "tootajad"];
   const NAV_EMPLOYEE = ["kalender", "meeskond", "puhkus", "kolleegid"];
 
+  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", kolleegid: "Kolleegid" };
+  const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ICONS = {
+    kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+    meeskond: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/>'),
+    puhkus: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    taotlused: svg('<path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 13l2 2 4-4"/>'),
+    plaan: svg('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
+    tootajad: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
+    kolleegid: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
+  };
+
   const homeRoute = () => "kalender";
   const allowed = (r) => (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).includes(r);
 
@@ -135,7 +147,7 @@
     }
     const r = currentRoute();
     nav.innerHTML = "<ul>" + (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).map((k) =>
-      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}>${esc(ROUTES[k].title)}${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
+      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span><span class="nav-long">${esc(ROUTES[k].title)}</span><span class="nav-short" aria-hidden="true">${esc(SHORT[k])}</span>${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
     ).join("") + "</ul>";
     nav.hidden = false;
   }
@@ -152,6 +164,7 @@
   }
 
   window.addEventListener("hashchange", () => {
+    closeSheet();
     state.plan.editing = null; state.plan.adding = false; state.created = null; state.pwFor = null;
     route().then(() => main.focus());
   });
@@ -635,7 +648,7 @@
     const myBrigade = state.me.brigade_id && state.brigades[state.me.brigade_id] ? state.me.brigade_id : null;
     if (!state.cal) {
       const n = new Date();
-      state.cal = { y: n.getFullYear(), m: n.getMonth(), brigade: "", selected: null };
+      state.cal = { y: n.getFullYear(), m: n.getMonth(), brigade: "", day: null };
     }
     const c = state.cal;
     const again = () => renderCalendar(mode);
@@ -681,6 +694,8 @@
     work.data.forEach((w) => add(w.work_date, { type: "work", w }));
 
     const today = todayStr();
+    const inMonth = (d) => d && d >= from && d <= to;
+    if (!inMonth(c.day)) c.day = inMonth(today) ? today : from;
     const lead = (first.getDay() + 6) % 7; // Monday first
     const cells = [];
     for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell cal-blank" aria-hidden="true"></div>');
@@ -688,81 +703,158 @@
       const ds = ymd(new Date(c.y, c.m, day));
       const wd = (new Date(c.y, c.m, day).getDay() + 6) % 7;
       const list = (byDay[ds] || []).sort((a, b) => (a.type === "work") - (b.type === "work"));
+      const nWork = list.filter((e) => e.type === "work").length, nAway = list.length - nWork;
+      const label = `${WEEKDAYS[wd]}, ${day}. ${MONTHS[c.m]}` + (nWork ? `, ${nWork} tööd` : "") + (nAway ? `, ${nAway} eemal` : "");
       cells.push(`
-        <div class="cal-cell${ds === today ? " cal-today" : ""}${wd >= 5 ? " cal-weekend" : ""}${list.length ? "" : " cal-empty"}">
-          <div class="cal-day"><span class="cal-num">${day}</span><span class="cal-full">${esc(WEEKDAYS[wd])}, ${day}. ${MONTHS[c.m]}</span>${ds === today ? '<span class="day-tag">Täna</span>' : ""}</div>
+        <div class="cal-cell${ds === today ? " cal-today" : ""}${ds === c.day ? " cal-picked" : ""}${wd >= 5 ? " cal-weekend" : ""}">
+          <button type="button" class="cal-daybtn" data-day="${ds}" aria-label="${esc(label)}" aria-pressed="${ds === c.day}"><span class="cal-num">${day}</span></button>
+          <div class="cal-items">
           ${list.map((e) => {
             if (e.type === "work") {
               const w = e.w;
-              const sub = !showBrigade && w.brigade_id ? brigadeName(w.brigade_id) : (w.client_name || "");
-              return `<button type="button" class="cal-item cal-work${c.selected === w.id ? " is-selected" : ""}" data-work="${esc(w.id)}">
-                ${w.start_time ? `<strong>${esc(fmtTime(w.start_time))}</strong> ` : ""}${esc(w.title)}${sub ? `<span class="cal-who">${esc(sub)}</span>` : ""}</button>`;
+              return `<button type="button" class="cal-item cal-work" data-work="${esc(w.id)}" tabindex="-1">
+                ${w.start_time ? `<strong>${esc(fmtTime(w.start_time))}</strong> ` : ""}${esc(w.title)}</button>`;
             }
-            const name = personName(e.a.user_id);
-            if (e.type === "pending") return `<a class="cal-item cal-pending" href="#/taotlused">${esc(name)}<span class="cal-who">Ootel: ${esc(KINDS[e.a.kind])}</span></a>`;
-            return `<div class="cal-item cal-away">${esc(name)}<span class="cal-who">${isAdmin() ? esc(KINDS[e.a.kind]) : "Eemal"}</span></div>`;
+            return `<span class="cal-item cal-${e.type}">${esc(personName(e.a.user_id))}</span>`;
           }).join("")}
+          </div>
         </div>`);
     }
 
-    const sel = c.selected && workById[c.selected];
+    // The list under the calendar: everything on the chosen day.
+    const dayList = (byDay[c.day] || []).sort((a, b) => (a.type === "work") - (b.type === "work") || ((a.w && a.w.start_time) || "").localeCompare((b.w && b.w.start_time) || ""));
+    const pickedWd = (parseDate(c.day).getDay() + 6) % 7;
+    const agenda = `
+      <section class="agenda" aria-live="polite">
+        <h2 class="agenda-title">${esc(WEEKDAYS[pickedWd])}, ${parseDate(c.day).getDate()}. ${MONTHS[c.m]}${c.day === today ? ' <span class="day-tag">Täna</span>' : ""}</h2>
+        ${dayList.length === 0 ? '<p class="agenda-empty">Sel päeval pole töid ega puhkusi.</p>' : dayList.map((e) => {
+          if (e.type === "work") {
+            const w = e.w;
+            const sub = [w.client_name, w.address, !showBrigade && w.brigade_id ? brigadeName(w.brigade_id) : ""].filter(Boolean).join(" · ");
+            return `<button type="button" class="agenda-item agenda-work" data-work="${esc(w.id)}">
+              <span class="agenda-time">${w.start_time ? esc(fmtTime(w.start_time)) + (w.end_time ? "<br>" + esc(fmtTime(w.end_time)) : "") : "Aeg<br>lahtine"}</span>
+              <span class="agenda-main"><strong>${esc(w.title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
+              <span class="agenda-go" aria-hidden="true">&rsaquo;</span></button>`;
+          }
+          const name = esc(personName(e.a.user_id));
+          if (e.type === "pending") return `<a class="agenda-item agenda-pending" href="#/taotlused"><span class="agenda-time">Ootel</span><span class="agenda-main"><strong>${name}</strong><span>${esc(KINDS[e.a.kind])}, vaata taotlust</span></span><span class="agenda-go" aria-hidden="true">&rsaquo;</span></a>`;
+          return `<div class="agenda-item agenda-away"><span class="agenda-time">Eemal</span><span class="agenda-main"><strong>${name}</strong><span>${isAdmin() ? esc(KINDS[e.a.kind]) : "Ei ole tööl"}</span></span></div>`;
+        }).join("")}
+      </section>`;
 
     main.innerHTML = `
-      <h1>${mode === "team" ? "Meeskonna kalender" : "Kalender"}</h1>
-      ${mode === "team" && isAdmin() ? `
-        <div class="toolbar">
-          <div class="field inline-field"><label for="cal-brigade">Meeskond</label>
+      <div class="cal-top">
+        <h1>${mode === "team" ? "Meeskonna kalender" : "Kalender"}</h1>
+        ${mode === "team" && isAdmin() ? `
+          <label class="team-pick"><span class="sr-only">Meeskond</span>
             <select id="cal-brigade">
               ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
-            </select></div>
-        </div>` : ""}
-      <p class="lead">${mode === "team" ? (isAdmin() ? "" : "Sinu meeskond: <strong>" + esc(brigadeName(showBrigade)) + "</strong>. ") + "Ainult selle meeskonna tööd ja puhkused." : "Kõigi meeskondade tööd ja puhkused."} Vajuta tööle, et näha aadressi.</p>
-      <div class="cal-bar">
-        <h2 class="cal-title" aria-live="polite">${cap(MONTHS[c.m])} ${c.y}</h2>
-        <div class="cal-buttons">
-          <button class="btn btn-secondary btn-small" data-cal="-1" aria-label="Eelmine kuu">&lsaquo; Eelmine</button>
-          <button class="btn btn-secondary btn-small" data-cal="0" aria-label="Tänane kuu">Täna</button>
-          <button class="btn btn-secondary btn-small" data-cal="1" aria-label="Järgmine kuu">Järgmine &rsaquo;</button>
+            </select></label>` : mode === "team" ? `<span class="team-name">${esc(brigadeName(showBrigade))}</span>` : ""}
+      </div>
+      <div class="cal-card">
+        <div class="cal-bar">
+          <button class="icon-btn" data-cal="-1" aria-label="Eelmine kuu">&lsaquo;</button>
+          <h2 class="cal-title" aria-live="polite">${cap(MONTHS[c.m])} ${c.y}</h2>
+          <button class="icon-btn" data-cal="1" aria-label="Järgmine kuu">&rsaquo;</button>
+          <button class="chip-btn" data-cal="0">Täna</button>
         </div>
+        <div class="cal">
+          ${WEEKDAYS.map((w) => `<div class="cal-head"><span class="wd-long">${w}</span><span class="wd-short">${w.slice(0, 1)}</span></div>`).join("")}
+          ${cells.join("")}
+        </div>
+        <ul class="cal-legend">
+          <li><span class="sw cal-work"></span>Töö</li>
+          <li><span class="sw cal-away"></span>Eemal</li>
+          ${isAdmin() ? '<li><span class="sw cal-pending"></span>Ootel taotlus</li>' : ""}
+        </ul>
       </div>
-      <ul class="cal-legend">
-        <li><span class="sw cal-work"></span>Töö</li>
-        <li><span class="sw cal-away"></span>Eemal</li>
-        ${isAdmin() ? '<li><span class="sw cal-pending"></span>Ootel taotlus</li>' : ""}
-      </ul>
-      ${sel ? `
-        <div class="panel" id="cal-detail" tabindex="-1">
-          <div class="work-top">
-            <div>
-              <div class="work-time">${esc(fmtLong(sel.work_date))}, ${esc(workTime(sel))}</div>
-              <div class="work-title">${esc(sel.title)}</div>
-            </div>
-            <button class="btn btn-secondary btn-small" data-close="1">Sulge</button>
-          </div>
-          ${workInfoRows(sel)}
-          ${sel.details ? `<div class="details">${esc(sel.details)}</div>` : ""}
-          ${isAdmin() ? `<div class="actions"><a class="btn btn-secondary btn-small" href="#/plaan">Ava tööplaanis</a></div>` : ""}
-        </div>` : ""}
-      <div class="cal">
-        ${WEEKDAYS.map((w) => `<div class="cal-head">${w}</div>`).join("")}
-        ${cells.join("")}
-      </div>
-      ${work.data.length + awayRows.length === 0 ? '<div class="empty" style="margin-top:20px">Selles kuus pole töid ega puhkusi.</div>' : ""}`;
+      ${agenda}`;
 
     main.querySelectorAll("[data-cal]").forEach((b) => b.addEventListener("click", () => {
       const step = Number(b.dataset.cal);
       const d = step === 0 ? new Date() : new Date(c.y, c.m + step, 1);
-      c.y = d.getFullYear(); c.m = d.getMonth(); c.selected = null;
+      c.y = d.getFullYear(); c.m = d.getMonth(); c.day = step === 0 ? todayStr() : null;
       again();
     }));
     const cb = main.querySelector("#cal-brigade");
-    if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; c.selected = null; again(); });
-    main.querySelectorAll("[data-work]").forEach((b) => b.addEventListener("click", async () => {
-      c.selected = b.dataset.work; await again();
-      const p = document.getElementById("cal-detail"); if (p) { p.scrollIntoView({ block: "start" }); p.focus(); }
+    if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; again(); });
+    main.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => {
+      c.day = b.dataset.day; again().then(() => {
+        const a = main.querySelector(".agenda");
+        if (a && window.matchMedia("(max-width: 640px)").matches) a.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }));
-    const close = main.querySelector("[data-close]");
-    if (close) close.addEventListener("click", () => { c.selected = null; again(); });
+    main.querySelectorAll("[data-work]").forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation(); openWork(b.dataset.work, again);
+    }));
+  }
+
+  /* ---------- job details sheet (calendar) ---------- */
+
+  async function openWork(id, onChange) {
+    const { data: it, error } = await sb.from("work_items").select("*, work_comments(*)").eq("id", id).single();
+    if (error) return toast(friendlyError(error));
+    closeSheet();
+    const comments = (it.work_comments || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const wrap = document.createElement("div");
+    wrap.className = "sheet-backdrop";
+    wrap.innerHTML = `
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <div>
+            <div class="sheet-when">${esc(fmtLong(it.work_date))}, ${esc(workTime(it))}</div>
+            <h2 id="sheet-title">${esc(it.title)}</h2>
+          </div>
+          <button class="icon-btn" data-close aria-label="Sulge">&times;</button>
+        </div>
+        ${workInfoRows(it)}
+        ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
+        ${isAdmin() ? `<p><a class="plain-link" href="#/plaan" data-close>Muuda tööplaanis</a></p>` : ""}
+        <div class="comments">
+          <h3>Kommentaarid (${comments.length})</h3>
+          ${comments.length === 0 ? '<p class="muted">Kommentaare veel pole.</p>' : comments.map((cm) => `
+            <div class="comment">
+              <div class="comment-meta"><strong>${esc(personName(cm.author_id))}</strong><span>${esc(fmtStamp(cm.created_at))}</span>
+                ${cm.author_id === state.me.id || isAdmin() ? `<button class="plain-link" data-delc="${esc(cm.id)}">Kustuta</button>` : ""}</div>
+              <div class="comment-body">${esc(cm.body)}</div>
+            </div>`).join("")}
+          <form class="comment-form">
+            <label for="sheet-c" class="sr-only">Lisa kommentaar</label>
+            <textarea id="sheet-c" name="body" placeholder="Kirjuta kommentaar..." required></textarea>
+            <button class="btn" type="submit">Saada</button>
+          </form>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    document.body.classList.add("sheet-open");
+    const sheet = wrap.querySelector(".sheet");
+    requestAnimationFrame(() => wrap.classList.add("is-open"));
+    sheet.focus();
+    wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.closest("[data-close]")) closeSheet(); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+    const f = wrap.querySelector(".comment-form");
+    f.addEventListener("submit", (e) => {
+      e.preventDefault(); const body = f.body.value.trim();
+      if (!body) return;
+      busy(f.querySelector("button"), async () => {
+        const { error } = await sb.from("work_comments").insert({ work_item_id: it.id, body });
+        if (error) return toast(friendlyError(error));
+        toast("Kommentaar on lisatud.");
+        openWork(it.id, onChange);
+      });
+    });
+    wrap.querySelectorAll("[data-delc]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Kas kustutada see kommentaar?")) return;
+      const { error } = await sb.from("work_comments").delete().eq("id", b.dataset.delc);
+      if (error) return toast(friendlyError(error));
+      openWork(it.id, onChange);
+    }));
+  }
+
+  function closeSheet() {
+    document.querySelectorAll(".sheet-backdrop").forEach((s) => s.remove());
+    document.body.classList.remove("sheet-open");
   }
 
   /* ---------- colleagues (employees, names only) ---------- */
