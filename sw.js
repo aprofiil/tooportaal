@@ -2,7 +2,7 @@
    Always tries the network first, so staff get every update straight away.
    The saved copy is only used when there is no connection.
    Data from Supabase is never stored here. */
-const CACHE = "tooportaal-v4";
+const CACHE = "tooportaal-v5";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "vendor/supabase.js",
   "manifest.webmanifest", "assets/logo-white.png", "assets/icon-192.png"];
 
@@ -45,4 +45,30 @@ self.addEventListener("fetch", (e) => {
         return Response.error();
       })
   );
+});
+
+/* Phone notifications */
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { title: "Tööportaal", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Tööportaal", {
+    body: d.body || "",
+    tag: d.tag || undefined,
+    icon: "assets/icon-192.png",
+    badge: "assets/icon-192.png",
+    lang: "et",
+    data: { url: new URL(d.url || "./", self.registration.scope).href },
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || self.registration.scope;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.startsWith(self.registration.scope)) { await w.focus(); return w.navigate(url); }
+    }
+    return self.clients.openWindow(url);
+  })());
 });

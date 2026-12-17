@@ -806,3 +806,15 @@ body.sheet-open { overflow: hidden; }
   .mainnav.mainnav ul:has(> .nav-menu-li) .nav-bell { font-size: 0.68rem; }
   .mainnav.mainnav ul:has(> .nav-menu-li) .nav-icon { padding: 3px 14px; }
 }
+
+/* Phone notifications */
+.push-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.notif-panel .push-row { margin: 0 16px 10px; padding: 10px 12px; background: var(--soft); border-radius: 10px; }
+.push-row span { flex: 1 1 12em; }
+.push-row.push-on span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--c-work); margin-right: 8px; vertical-align: middle; }
+.push-card {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 14px;
+  background: #fff; border: 1px solid #e3e4e4; border-left: 4px solid var(--red); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.push-card .push-row { flex: 1 1 auto; color: var(--text); font-weight: 700; }
+.push-later { font-size: 0.85rem; }

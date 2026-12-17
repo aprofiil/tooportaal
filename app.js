@@ -188,6 +188,13 @@
     }
     if (!state.session) return renderLogin();
     if (!state.me) return renderNoAccess();
+    const fromPush = location.hash.match(/^#\/teade\/([0-9a-f-]+)/);
+    if (fromPush) {
+      history.replaceState(null, "", location.pathname + "#/" + homeRoute());
+      await route();
+      await loadNotifs();
+      return openNotif(fromPush[1]);
+    }
     const r = currentRoute();
     document.title = titleOf(r) + " | A-Profiil tööportaal";
     renderNav();
@@ -235,6 +242,7 @@
   }
 
   document.getElementById("logout").addEventListener("click", async () => {
+    try { await pushOff(); } catch (e) { /* signing out still works */ }
     await sb.auth.signOut();
   });
 
@@ -834,6 +842,7 @@
       c.y = d.getFullYear(); c.m = d.getMonth(); c.day = step === 0 ? todayStr() : null;
       again();
     }));
+    maybeSuggestPush();
     const cb = main.querySelector("#cal-brigade");
     if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; again(); });
     main.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => {
@@ -1175,6 +1184,11 @@
       ${isStandalone() ? '<div class="notice">Tööportaal on selles telefonis juba rakendusena avatud. Midagi pole vaja teha.</div>' : `
       <p class="lead">Tööportaali saab panna telefoni nagu tavalise rakenduse. Poest pole vaja midagi alla laadida. Uuendused tulevad ise.</p>`}
       ${ios ? iosSteps + androidSteps : androidSteps + iosSteps}
+      ${state.session ? `<section class="card install-card">
+        <h2>Teavitused telefoni</h2>
+        <p>Kui uus töö lisatakse või puhkus kinnitatakse, tuleb teade telefoni ka siis, kui rakendus on kinni.</p>
+        <div class="push-row" id="install-push-row"></div>
+      </section>` : ""}
       <section class="card install-card">
         <h2>Link töötajatele</h2>
         <p>Saada see link töötajale. Ta avab selle telefonis ja teeb ülal olevad sammud.</p>
@@ -1182,6 +1196,7 @@
           <button class="btn btn-secondary btn-small" id="copy-link">Kopeeri</button></div>
       </section>
       <p><a href="#/">${state.session ? "Tagasi tööportaali" : "Tagasi sisselogimisse"}</a></p>`;
+    drawPushControl(document.getElementById("install-push-row"));
     const now = document.getElementById("install-now");
     if (now) now.addEventListener("click", async () => {
       if (!installPrompt) return;
@@ -1233,6 +1248,98 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && navMenu) closeNavMenu(); });
   window.addEventListener("hashchange", closeNavMenu);
 
+  /* ---------- phone notifications (web push) ---------- */
+
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const b64ToBytes = (b64) => {
+    const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  };
+
+  // "on", "off", "denied", "install" (iPhone: open from the home screen first) or "unsupported".
+  async function pushStatus() {
+    if (!pushSupported()) return isIOS() && !isStandalone() ? "install" : "unsupported";
+    if (Notification.permission === "denied") return "denied";
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (!sub) return "off";
+    const { data } = await sb.from("push_subscriptions").select("id").eq("endpoint", sub.endpoint).maybeSingle();
+    return data ? "on" : "off";
+  }
+
+  async function pushOn() {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "PUSH_DENIED" : "PUSH_DISMISSED");
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(window.APP_CONFIG.pushPublicKey) });
+    const j = sub.toJSON();
+    const device = (isIOS() ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Arvuti") + (isStandalone() ? ", rakendus" : ", brauser");
+    const { error } = await sb.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: device });
+    if (error) throw error;
+  }
+
+  async function pushOff() {
+    if (!pushSupported()) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (!sub) return;
+    await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+    await sub.unsubscribe();
+  }
+
+  const PUSH_TEXT = {
+    on: "Teavitused tulevad ka telefoni.",
+    off: "Saa uued tööd ja puhkuse otsused kohe telefoni.",
+    denied: "Teavitused on selle telefoni seadetes keelatud. Luba need telefoni seadetes ja proovi uuesti.",
+    install: "iPhone'is tulevad teavitused ainult rakendusse. Paigalda tööportaal avaekraanile ja ava see sealt.",
+    unsupported: "See brauser ei toeta teavitusi telefoni.",
+  };
+
+  async function drawPushControl(box) {
+    if (!box) return;
+    const st = await pushStatus();
+    box.className = "push-row push-" + st;
+    box.innerHTML = `<span>${PUSH_TEXT[st]}</span>
+      ${st === "off" ? '<button type="button" class="btn btn-small" data-push="on">Lülita sisse</button>' : ""}
+      ${st === "on" ? '<button type="button" class="plain-link" data-push="off">Lülita välja</button>' : ""}
+      ${st === "install" ? '<a class="plain-link" href="#/paigalda">Kuidas?</a>' : ""}`;
+    const b = box.querySelector("[data-push]");
+    if (b) b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      busy(b, async () => {
+        try {
+          if (b.dataset.push === "on") { await pushOn(); toast("Teavitused tulevad nüüd telefoni."); }
+          else { await pushOff(); toast("Teavitused telefoni on välja lülitatud."); }
+        } catch (err) {
+          toast(/PUSH_DENIED/.test(err.message) ? PUSH_TEXT.denied : /PUSH_DISMISSED/.test(err.message) ? "Teavitused jäid sisse lülitamata." : friendlyError(err));
+        }
+        drawPushControl(box);
+        document.querySelectorAll("[data-pushcard]").forEach((c) => c.remove());
+      });
+    });
+  }
+
+  // A one-time suggestion on the calendar, until the person turns push on or says "Hiljem".
+  async function maybeSuggestPush() {
+    if (localStorage.getItem("push-later") === "1") return;
+    const st = await pushStatus();
+    if (st !== "off" && st !== "install") return;
+    const top = main.querySelector(".cal-top");
+    if (!top || main.querySelector("[data-pushcard]")) return;
+    const card = document.createElement("div");
+    card.className = "push-card";
+    card.setAttribute("data-pushcard", "");
+    card.innerHTML = `<div class="push-row" id="push-card-row"></div>
+      <button type="button" class="plain-link push-later">Hiljem</button>`;
+    top.after(card);
+    drawPushControl(card.querySelector("#push-card-row"));
+    card.querySelector(".push-later").addEventListener("click", () => { localStorage.setItem("push-later", "1"); card.remove(); });
+  }
+
   /* ---------- notifications (bell in the header) ---------- */
 
   state.notifs = [];
@@ -1264,6 +1371,7 @@
         <h2>Teavitused</h2>
         ${unread ? '<button type="button" class="plain-link" data-readall>Märgi kõik loetuks</button>' : ""}
       </div>
+      <div class="push-row" id="push-row"></div>
       ${state.notifs.length === 0 ? '<p class="notif-empty">Teavitusi pole. Siia tulevad uued tööd ja puhkuste otsused.</p>' : `
       <ul class="notif-list">
         ${state.notifs.map((x) => `
@@ -1273,6 +1381,7 @@
           </button></li>`).join("")}
       </ul>`}`;
     notifPanel.querySelectorAll("[data-notif]").forEach((b) => b.addEventListener("click", () => openNotif(b.dataset.notif)));
+    drawPushControl(notifPanel.querySelector("#push-row"));
     const ra = notifPanel.querySelector("[data-readall]");
     if (ra) ra.addEventListener("click", async () => {
       const now = new Date().toISOString();
