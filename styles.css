@@ -672,3 +672,53 @@ body.sheet-open { overflow: hidden; }
   .mainnav ul:has(> li:nth-child(7)) a, .mainnav ul:has(> li:nth-child(7)) .nav-bell { font-size: 0.62rem; padding-left: 0; padding-right: 0; }
   .mainnav ul:has(> li:nth-child(7)) .nav-icon { padding: 3px 10px; }
 }
+
+/* Work hours */
+.month-bar { display: flex; align-items: center; gap: 8px; }
+.month-title { flex: 1; text-align: center; margin: 0; font-size: 1.15rem; }
+.hours-total { padding: 14px 16px; }
+.total-big { text-align: center; margin: 10px 0 2px; }
+.total-big span { display: block; font-size: 2.4rem; font-weight: 900; line-height: 1.1; color: var(--red); }
+.total-big small { color: var(--muted); font-size: 0.95rem; }
+.hours-team { display: block; margin-top: 12px; }
+.hours-team select { width: 100%; }
+.hours-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
+.hours-row .field { margin: 0; }
+#h-hours { font-size: 1.2rem; font-weight: 700; }
+.quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.quick .chip-btn { min-height: 40px; min-width: 56px; }
+.chip-btn.is-on { background: var(--text); color: #fff; }
+.hours-list { list-style: none; margin: 0; padding: 0; }
+.hours-list li {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #fff;
+  border: 1px solid #e3e4e4; border-radius: 10px; margin-bottom: 6px;
+}
+.hl-day { flex: none; width: 64px; font-weight: 700; color: var(--muted); font-size: 0.9rem; }
+.hl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hl-main span { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.hl-acts { display: flex; gap: 12px; flex: none; }
+.hours-people { list-style: none; margin: 0; padding: 0; }
+.hours-people > li { padding: 0; overflow: hidden; margin-bottom: 8px; }
+.hp-head {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; background: none; border: 0;
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.hp-head:hover { background: #fafafa; }
+.hp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hp-name span { color: var(--muted); font-size: 0.85rem; }
+.hp-total { font-size: 1.25rem; font-weight: 900; white-space: nowrap; }
+.hp-total.is-zero { color: #9a9a9a; font-weight: 700; }
+.hours-people .is-open .hours-list { padding: 0 12px 12px; }
+.hours-people .is-open .hours-list li { background: var(--soft); border: 0; }
+.hp-empty { padding: 0 16px 14px; margin: 0; }
+
+@media (max-width: 640px) {
+  .total-big span { font-size: 2.1rem; }
+  .hours-list li { padding: 10px 12px; gap: 10px; }
+  .hl-day { width: 56px; }
+  .hl-acts { flex-direction: column; gap: 4px; align-items: flex-end; }
+  .quick .chip-btn { flex: 1 1 0; min-width: 0; padding: 6px 4px; }
+  /* 8 items in the manager bar */
+  .mainnav ul:has(> li:nth-child(8)) a, .mainnav ul:has(> li:nth-child(8)) .nav-bell { font-size: 0.56rem; }
+  .mainnav ul:has(> li:nth-child(8)) .nav-icon { padding: 3px 7px; }
+}

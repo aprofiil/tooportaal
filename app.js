@@ -113,14 +113,15 @@
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
     "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
     "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
+    "tunnid": { title: "Töötunnid", render: () => (isAdmin() ? renderHoursAdmin() : renderMyHours()) },
     "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
-  const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "plaan", "tootajad"];
-  const NAV_EMPLOYEE = ["meeskond", "puhkus", "kolleegid"];
+  const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
+  const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid", "kolleegid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const BELL_SVG = svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
-  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", kolleegid: "Kolleegid" };
+  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid", kolleegid: "Kolleegid" };
   const ICONS = {
     kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     meeskond: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/>'),
@@ -128,6 +129,7 @@
     taotlused: svg('<path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 13l2 2 4-4"/>'),
     plaan: svg('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
     tootajad: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
+    tunnid: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     kolleegid: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
   };
 
@@ -221,7 +223,7 @@
       const changedUser = (session && session.user.id) !== (state.session && state.session.user.id);
       state.session = session;
       if (event === "SIGNED_OUT") {
-        state.me = null; state.people = {}; state.brigades = {}; state.recovering = false; state.loginTab = "login"; state.cal = null; state.notifs = []; updateBell(); closeNotifs();
+        state.me = null; state.people = {}; state.brigades = {}; state.recovering = false; state.loginTab = "login"; state.cal = null; state.hours = null; state.hoursAdmin = null; state.notifs = []; updateBell(); closeNotifs();
         if (location.hash) history.replaceState(null, "", location.pathname);
       }
       if (changedUser || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
@@ -864,6 +866,196 @@
   function closeSheet() {
     document.querySelectorAll(".sheet-backdrop").forEach((s) => s.remove());
     document.body.classList.remove("sheet-open");
+  }
+
+  /* ---------- work hours ---------- */
+
+  const fmtH = (n) => Number(n).toLocaleString("et-EE", { maximumFractionDigits: 2 }) + " h";
+  const daysWord = (n) => n + (n === 1 ? " päev" : " päeva");
+  const WD_SHORT = ["P", "E", "T", "K", "N", "R", "L"];
+  const dayLabel = (s) => { const d = parseDate(s); return WD_SHORT[d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + "."; };
+  const monthRange = (y, m) => [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))];
+  const monthBar = (c, label) => `
+    <div class="month-bar">
+      <button class="icon-btn" data-month="-1" aria-label="Eelmine kuu">&lsaquo;</button>
+      <h2 class="month-title" aria-live="polite">${label || cap(MONTHS[c.m]) + " " + c.y}</h2>
+      <button class="icon-btn" data-month="1" aria-label="Järgmine kuu">&rsaquo;</button>
+    </div>`;
+  function bindMonth(c, again) {
+    main.querySelectorAll("[data-month]").forEach((b) => b.addEventListener("click", () => {
+      const d = new Date(c.y, c.m + Number(b.dataset.month), 1);
+      c.y = d.getFullYear(); c.m = d.getMonth(); c.open = null; again();
+    }));
+  }
+
+  // Employees: add hours for a day, see the month's total.
+  async function renderMyHours() {
+    if (!state.hours) { const n = new Date(); state.hours = { y: n.getFullYear(), m: n.getMonth(), edit: null }; }
+    const c = state.hours;
+    const [from, to] = monthRange(c.y, c.m);
+    const { data: rows, error } = await sb.from("work_hours").select("*").eq("user_id", state.me.id)
+      .gte("work_date", from).lte("work_date", to).order("work_date", { ascending: false });
+    if (error) throw error;
+    const total = rows.reduce((s, r) => s + Number(r.hours), 0);
+    const ed = c.edit ? rows.find((r) => r.id === c.edit) : null;
+    const inMonth = todayStr() >= from && todayStr() <= to;
+
+    main.innerHTML = `
+      <h1>Töötunnid</h1>
+      <div class="hours-total card">
+        ${monthBar(c)}
+        <div class="total-big"><span>${fmtH(total)}</span><small>kokku, ${daysWord(rows.length)}</small></div>
+      </div>
+      <form class="panel" id="h-form" novalidate>
+        <h2>${ed ? "Muuda tunde" : "Lisa tunnid"}</h2>
+        <div class="hours-row">
+          <div class="field"><label for="h-date">Kuupäev</label>
+            <input id="h-date" name="work_date" type="date" value="${esc(ed ? ed.work_date : (inMonth ? todayStr() : from))}" required></div>
+          <div class="field"><label for="h-hours">Tunnid</label>
+            <input id="h-hours" name="hours" inputmode="decimal" autocomplete="off" placeholder="8" value="${ed ? esc(String(Number(ed.hours)).replace(".", ",")) : ""}" required></div>
+        </div>
+        <div class="quick" role="group" aria-label="Kiirvalik">
+          ${[4, 6, 8, 10, 12].map((h) => `<button type="button" class="chip-btn" data-h="${h}">${h} h</button>`).join("")}
+        </div>
+        <div class="field" style="margin-top:12px"><label for="h-note">Märkus <span class="muted">(ei ole kohustuslik)</span></label>
+          <input id="h-note" name="note" value="${ed ? esc(ed.note) : ""}" placeholder="Näiteks: objekt, ületunnid"></div>
+        <div class="form-msg" hidden></div>
+        <div class="actions">
+          <button class="btn" type="submit">Salvesta</button>
+          ${ed ? '<button class="btn btn-secondary" type="button" data-cancel>Tühista</button>' : ""}
+        </div>
+      </form>
+      <section>
+        <h2>${cap(MONTHS[c.m])} ${c.y}</h2>
+        ${rows.length === 0 ? '<div class="empty">Selles kuus pole veel tunde lisatud.</div>' : `
+        <ul class="hours-list">
+          ${rows.map((r) => `
+            <li>
+              <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
+              <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+              <span class="hl-acts">
+                <button class="plain-link" data-edit="${esc(r.id)}">Muuda</button>
+                <button class="plain-link" data-del="${esc(r.id)}">Kustuta</button>
+              </span>
+            </li>`).join("")}
+        </ul>`}
+      </section>`;
+
+    const f = main.querySelector("#h-form"), hi = f.querySelector("#h-hours");
+    bindMonth(c, () => { c.edit = null; renderMyHours(); });
+    f.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => {
+      hi.value = b.dataset.h; f.querySelectorAll("[data-h]").forEach((x) => x.classList.toggle("is-on", x === b));
+    }));
+    const cancel = f.querySelector("[data-cancel]");
+    if (cancel) cancel.addEventListener("click", () => { c.edit = null; renderMyHours(); });
+    f.addEventListener("submit", (e) => {
+      e.preventDefault(); const d = formData(f);
+      const h = Number(String(d.hours).replace(",", ".").replace(/[^\d.]/g, ""));
+      if (!d.work_date) return showError(f, { message: "Vali kuupäev." });
+      if (!h || h <= 0 || h > 24) return showError(f, { message: "Sisesta tunnid, näiteks 8 või 7,5 (kuni 24)." }), hi.focus();
+      busy(f.querySelector("button[type=submit]"), async () => {
+        const row = { user_id: state.me.id, work_date: d.work_date, hours: Math.round(h * 100) / 100, note: d.note || "" };
+        let res;
+        if (ed) res = await sb.from("work_hours").update(row).eq("id", ed.id);
+        else res = await sb.from("work_hours").upsert(row, { onConflict: "user_id,work_date" });
+        if (res.error) return showError(f, res.error);
+        toast("Tunnid on salvestatud: " + dayLabel(d.work_date) + " " + fmtH(row.hours));
+        const dd = parseDate(d.work_date); c.y = dd.getFullYear(); c.m = dd.getMonth(); c.edit = null;
+        renderMyHours();
+      });
+    });
+    main.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", async () => {
+      c.edit = b.dataset.edit; await renderMyHours(); main.querySelector("#h-hours").focus();
+    }));
+    main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Kas kustutada need tunnid?")) return;
+      const { error } = await sb.from("work_hours").delete().eq("id", b.dataset.del);
+      if (error) return toast(friendlyError(error));
+      toast("Tunnid on kustutatud."); renderMyHours();
+    }));
+  }
+
+  // Managers: everyone's hours and totals for a month.
+  async function renderHoursAdmin() {
+    if (!state.hoursAdmin) { const n = new Date(); state.hoursAdmin = { y: n.getFullYear(), m: n.getMonth(), brigade: "", open: null }; }
+    const c = state.hoursAdmin;
+    const [from, to] = monthRange(c.y, c.m);
+    const { data: rows, error } = await sb.from("work_hours").select("*").gte("work_date", from).lte("work_date", to).order("work_date");
+    if (error) throw error;
+    const inTeam = (p) => !c.brigade || (c.brigade === "none" ? !p.brigade_id : p.brigade_id === c.brigade);
+    const byUser = {};
+    rows.forEach((r) => { (byUser[r.user_id] = byUser[r.user_id] || []).push(r); });
+    const people = Object.values(state.people)
+      .filter((p) => (p.role !== "admin" || byUser[p.id]) && inTeam(p))
+      .sort(byName)
+      .map((p) => ({ p, list: byUser[p.id] || [], total: (byUser[p.id] || []).reduce((s, r) => s + Number(r.hours), 0) }));
+    const grand = people.reduce((s, x) => s + x.total, 0);
+    const withHours = people.filter((x) => x.list.length).length;
+
+    main.innerHTML = `
+      <div class="page-head">
+        <h1>Töötunnid</h1>
+        ${rows.length ? '<button class="btn btn-secondary btn-small" data-csv>Laadi alla (Excel)</button>' : ""}
+      </div>
+      <div class="hours-total card">
+        ${monthBar(c)}
+        <div class="total-big"><span>${fmtH(grand)}</span><small>kokku, ${withHours} töötajat</small></div>
+        <label class="team-pick hours-team"><span class="sr-only">Meeskond</span>
+          <select id="h-team">
+            <option value="">Kõik meeskonnad</option>
+            ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+            <option value="none" ${c.brigade === "none" ? "selected" : ""}>Meeskonnata</option>
+          </select></label>
+      </div>
+      ${people.length === 0 ? '<div class="empty">Siin pole töötajaid.</div>' : `
+      <ul class="hours-people">
+        ${people.map((x) => `
+          <li class="card${c.open === x.p.id ? " is-open" : ""}">
+            <button type="button" class="hp-head" data-open="${esc(x.p.id)}" aria-expanded="${c.open === x.p.id}">
+              <span class="hp-name"><strong>${esc(x.p.full_name || x.p.email)}</strong><span>${esc(brigadeName(x.p.brigade_id) || "Meeskonnata")}, ${daysWord(x.list.length)}</span></span>
+              <span class="hp-total${x.total ? "" : " is-zero"}">${fmtH(x.total)}</span>
+              <span class="agenda-go" aria-hidden="true">${c.open === x.p.id ? "&#8964;" : "&rsaquo;"}</span>
+            </button>
+            ${c.open === x.p.id ? (x.list.length === 0 ? '<p class="muted hp-empty">Selles kuus pole tunde.</p>' : `
+              <ul class="hours-list">
+                ${x.list.map((r) => `
+                  <li>
+                    <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
+                    <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+                    <span class="hl-acts"><button class="plain-link" data-del="${esc(r.id)}">Kustuta</button></span>
+                  </li>`).join("")}
+              </ul>`) : ""}
+          </li>`).join("")}
+      </ul>`}`;
+
+    bindMonth(c, renderHoursAdmin);
+    main.querySelector("#h-team").addEventListener("change", (e) => { c.brigade = e.target.value; c.open = null; renderHoursAdmin(); });
+    main.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+      c.open = c.open === b.dataset.open ? null : b.dataset.open; renderHoursAdmin();
+    }));
+    main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Kas kustutada need tunnid?")) return;
+      const { error } = await sb.from("work_hours").delete().eq("id", b.dataset.del);
+      if (error) return toast(friendlyError(error));
+      toast("Tunnid on kustutatud."); renderHoursAdmin();
+    }));
+    const csv = main.querySelector("[data-csv]");
+    if (csv) csv.addEventListener("click", () => {
+      const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+      const num = (n) => String(Number(n)).replace(".", ",");
+      const lines = [["Töötaja", "Meeskond", "Kuupäev", "Tunnid", "Märkus"].map(q).join(";")];
+      people.forEach((x) => {
+        x.list.forEach((r) => lines.push([x.p.full_name || x.p.email, brigadeName(x.p.brigade_id), r.work_date.split("-").reverse().join("."), num(r.hours), r.note].map(q).join(";")));
+        if (x.list.length) lines.push([x.p.full_name || x.p.email, "", "KOKKU", num(x.total), ""].map(q).join(";"));
+      });
+      lines.push(["KÕIK KOKKU", "", "", num(grand), ""].map(q).join(";"));
+      const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `tootunnid-${c.y}-${String(c.m + 1).padStart(2, "0")}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
   }
 
   /* ---------- notifications (bell in the header) ---------- */
