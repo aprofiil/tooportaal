@@ -82,16 +82,20 @@
 
   /* ---------- routing ---------- */
 
+  // Managers: requests and calendar first. Employees: work plan, calendar, team.
   const ROUTES = {
-    "plaan": { title: "Tööplaan", render: renderPlan },
-    "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
-    "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
+    "kalender": { title: "Kalender", render: renderCalendar },
+    "plaan": { title: "Tööplaan", render: renderPlan },
+    "tootajad": { title: "Töötajad", render: () => (isAdmin() ? renderPeople() : renderTeam()) },
+    "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
   };
 
+  const homeRoute = () => (isAdmin() ? "taotlused" : "plaan");
+
   function currentRoute() {
-    const r = (location.hash.replace(/^#\/?/, "") || "plaan").split("?")[0];
-    return ROUTES[r] ? r : "plaan";
+    const r = location.hash.replace(/^#\/?/, "").split("?")[0];
+    return ROUTES[r] ? r : homeRoute();
   }
 
   async function renderNav() {
@@ -102,7 +106,8 @@
       pending = count || 0;
     }
     const r = currentRoute();
-    const items = Object.entries(ROUTES).filter(([, v]) => !v.admin || isAdmin());
+    const order = isAdmin() ? ["taotlused", "kalender", "plaan", "tootajad", "puhkus"] : ["plaan", "kalender", "tootajad", "puhkus"];
+    const items = order.map((k) => [k, ROUTES[k]]);
     nav.innerHTML = "<ul>" + items.map(([k, v]) =>
       `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}>${esc(v.title)}${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
     ).join("") + "</ul>";
@@ -114,7 +119,7 @@
     if (!state.session) return renderLogin();
     if (!state.me) return renderNoAccess();
     const r = currentRoute();
-    if (ROUTES[r].admin && !isAdmin()) { location.hash = "#/plaan"; return; }
+    if (ROUTES[r].admin && !isAdmin()) { location.hash = "#/"; return; }
     document.title = ROUTES[r].title + " | A-Profiil tööportaal";
     renderNav();
     try { await ROUTES[r].render(); }
@@ -137,7 +142,9 @@
   function updateUserBox() {
     const box = document.getElementById("user-box");
     if (state.session && !state.recovering) {
-      document.getElementById("user-name").textContent = state.me ? (state.me.full_name || state.me.email) : state.session.user.email;
+      document.getElementById("user-name").textContent = state.me
+        ? (state.me.full_name || state.me.email) + (isAdmin() ? " (juht)" : "")
+        : state.session.user.email;
       box.hidden = false;
     } else box.hidden = true;
   }
@@ -152,7 +159,7 @@
       if (event === "PASSWORD_RECOVERY") state.recovering = true;
       const changedUser = (session && session.user.id) !== (state.session && state.session.user.id);
       state.session = session;
-      if (event === "SIGNED_OUT") { state.me = null; state.recovering = false; }
+      if (event === "SIGNED_OUT") { state.me = null; state.recovering = false; state.loginTab = "login"; state.cal = null; if (location.hash) history.replaceState(null, "", location.pathname); }
       if (changedUser || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
         try { await loadMe(); } catch (e) { main.innerHTML = `<div class="error">${esc(friendlyError(e))}</div>`; return; }
         updateUserBox();
@@ -275,7 +282,7 @@
       busy(f.querySelector("button"), async () => {
         const { error } = await sb.auth.updateUser({ password: d.password });
         if (error) return showError(f, error);
-        state.recovering = false; toast("Parool on muudetud."); location.hash = "#/plaan"; updateUserBox(); route();
+        state.recovering = false; toast("Parool on muudetud."); location.hash = "#/"; updateUserBox(); route();
       });
     });
   }
@@ -591,6 +598,117 @@
       if (error) return toast(friendlyError(error));
       toast("Taotlus on uuesti ootel."); renderNav(); renderRequests();
     }));
+  }
+
+  /* ---------- calendar (everyone) ---------- */
+
+  const MONTHS = ["jaanuar", "veebruar", "märts", "aprill", "mai", "juuni", "juuli", "august", "september", "oktoober", "november", "detsember"];
+  const WEEKDAYS = ["Esmaspäev", "Teisipäev", "Kolmapäev", "Neljapäev", "Reede", "Laupäev", "Pühapäev"];
+  const ymd = (d) => d.toLocaleDateString("sv-SE");
+
+  async function renderCalendar() {
+    if (!state.cal) { const n = new Date(); state.cal = { y: n.getFullYear(), m: n.getMonth() }; }
+    const { y, m } = state.cal;
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+    const from = ymd(first), to = ymd(last);
+
+    const workQ = sb.from("work_items").select("id, work_date, start_time, end_time, title, client_name, assigned_to")
+      .gte("work_date", from).lte("work_date", to).order("start_time", { nullsFirst: true });
+    // Managers see type and pending requests; employees only see who is away.
+    const awayQ = isAdmin()
+      ? sb.from("time_off_requests").select("id, user_id, start_date, end_date, kind, status").in("status", ["approved", "pending"]).lte("start_date", to).gte("end_date", from)
+      : sb.rpc("team_absences", { from_date: from, to_date: to });
+    const [work, away] = await Promise.all([workQ, awayQ]);
+    if (work.error) throw work.error;
+    if (away.error) throw away.error;
+
+    const byDay = {};
+    const add = (day, entry) => { (byDay[day] = byDay[day] || []).push(entry); };
+    away.data.forEach((a) => {
+      const d = parseDate(a.start_date < from ? from : a.start_date), end = parseDate(a.end_date > to ? to : a.end_date);
+      for (; d <= end; d.setDate(d.getDate() + 1)) {
+        const wd = d.getDay(); if (wd === 0 || wd === 6) continue;
+        add(ymd(d), { type: a.status === "pending" ? "pending" : "away", a });
+      }
+    });
+    work.data.forEach((w) => add(w.work_date, { type: "work", w }));
+
+    const today = todayStr();
+    const lead = (first.getDay() + 6) % 7; // Monday first
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell cal-blank" aria-hidden="true"></div>');
+    for (let day = 1; day <= last.getDate(); day++) {
+      const ds = ymd(new Date(y, m, day));
+      const wd = (new Date(y, m, day).getDay() + 6) % 7;
+      const list = (byDay[ds] || []).sort((a, b) => (a.type === "work") - (b.type === "work"));
+      cells.push(`
+        <div class="cal-cell${ds === today ? " cal-today" : ""}${wd >= 5 ? " cal-weekend" : ""}${list.length ? "" : " cal-empty"}">
+          <div class="cal-day"><span class="cal-num">${day}</span><span class="cal-full">${esc(WEEKDAYS[wd])}, ${day}. ${MONTHS[m]}</span>${ds === today ? '<span class="day-tag">Täna</span>' : ""}</div>
+          ${list.map((e) => {
+            if (e.type === "work") {
+              const w = e.w;
+              const who = w.assigned_to ? personName(w.assigned_to) : "tegija määramata";
+              return `<a class="cal-item cal-work" href="#/plaan" title="${esc(w.title)}${w.client_name ? ", " + esc(w.client_name) : ""}">
+                ${w.start_time ? `<strong>${esc(fmtTime(w.start_time))}</strong> ` : ""}${esc(w.title)}<span class="cal-who">${esc(who)}</span></a>`;
+            }
+            const name = personName(e.a.user_id);
+            if (e.type === "pending") return `<a class="cal-item cal-pending" href="#/taotlused">${esc(name)}<span class="cal-who">Ootel: ${esc(KINDS[e.a.kind])}</span></a>`;
+            return `<div class="cal-item cal-away">${esc(name)}<span class="cal-who">${isAdmin() ? esc(KINDS[e.a.kind]) : "Eemal"}</span></div>`;
+          }).join("")}
+        </div>`);
+    }
+
+    main.innerHTML = `
+      <div class="page-head">
+        <h1>Kalender</h1>
+      </div>
+      <p class="lead">Tööd ja puhkused ühes vaates. ${isAdmin() ? "Kollased on ootel taotlused, vajuta neile otsustamiseks." : "Näed, kes on eemal, ja millised tööd on plaanis."}</p>
+      <div class="cal-bar">
+        <button class="btn btn-secondary btn-small" data-cal="-1">Eelmine kuu</button>
+        <h2 class="cal-title" aria-live="polite">${cap(MONTHS[m])} ${y}</h2>
+        <button class="btn btn-secondary btn-small" data-cal="1">Järgmine kuu</button>
+        <button class="btn btn-secondary btn-small" data-cal="0">Tänane kuu</button>
+      </div>
+      <ul class="cal-legend">
+        <li><span class="sw cal-work"></span>Töö</li>
+        <li><span class="sw cal-away"></span>Eemal (kinnitatud)</li>
+        ${isAdmin() ? '<li><span class="sw cal-pending"></span>Ootel taotlus</li>' : ""}
+      </ul>
+      <div class="cal">
+        ${WEEKDAYS.map((w) => `<div class="cal-head">${w}</div>`).join("")}
+        ${cells.join("")}
+      </div>
+      ${work.data.length + away.data.length === 0 ? '<div class="empty" style="margin-top:20px">Selles kuus pole töid ega puhkusi.</div>' : ""}`;
+
+    main.querySelectorAll("[data-cal]").forEach((b) => b.addEventListener("click", () => {
+      const step = Number(b.dataset.cal);
+      if (step === 0) { const n = new Date(); state.cal = { y: n.getFullYear(), m: n.getMonth() }; }
+      else { const d = new Date(state.cal.y, state.cal.m + step, 1); state.cal = { y: d.getFullYear(), m: d.getMonth() }; }
+      renderCalendar();
+    }));
+  }
+
+  /* ---------- team (employees, read only) ---------- */
+
+  async function renderTeam() {
+    await loadMe();
+    const today = todayStr();
+    const { data: away, error } = await sb.rpc("team_absences", { from_date: today, to_date: today });
+    if (error) throw error;
+    const awayIds = new Set(away.map((a) => a.user_id));
+    const people = Object.values(state.people).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email, "et"));
+    main.innerHTML = `
+      <h1>Töötajad</h1>
+      <p class="lead">Meeskonna kontaktid. Vajuta e-posti aadressile, et kirjutada.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Nimi</th><th>E-post</th><th>Roll</th><th>Täna</th></tr></thead>
+        <tbody>${people.map((p) => `<tr>
+          <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}</td>
+          <td><a href="mailto:${esc(p.email)}">${esc(p.email)}</a></td>
+          <td>${p.role === "admin" ? "Juht" : "Töötaja"}</td>
+          <td>${awayIds.has(p.id) ? '<span class="status status-pending">Eemal</span>' : "Tööl"}</td>
+        </tr>`).join("")}</tbody>
+      </table></div>`;
   }
 
   /* ---------- people (admin) ---------- */
