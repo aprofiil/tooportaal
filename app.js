@@ -126,7 +126,8 @@
     "tunnid": { title: "Töötunnid", render: () => (isAdmin() ? renderHoursAdmin() : renderMyHours()) },
     "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
-  const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
+  // Managers have one calendar with a team picker; the team calendar page is for employees.
+  const NAV_ADMIN = ["kalender", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
   // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
   const NAV_MORE = ["puhkus", "tunnid", "plaan", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid", "kolleegid"];
@@ -709,15 +710,15 @@
     const c = state.cal;
     const again = () => renderCalendar(mode);
     let showBrigade = "";
-    if (mode === "team") {
-      if (isAdmin()) {
-        const teams = brigadeList();
-        if (!c.brigade || !state.brigades[c.brigade]) c.brigade = myBrigade || (teams[0] ? teams[0].id : "");
-        showBrigade = c.brigade;
-      } else showBrigade = myBrigade;
+    if (isAdmin()) {
+      // "" shows every team; a team id shows only that team.
+      if (c.brigade && !state.brigades[c.brigade]) c.brigade = "";
+      showBrigade = c.brigade;
+    } else if (mode === "team") {
+      showBrigade = myBrigade;
       if (!showBrigade) {
-        main.innerHTML = `<h1>${isAdmin() ? "Meeskonna kalender" : "Kalender"}</h1>
-          <div class="empty">${isAdmin() ? 'Meeskondi pole veel. Lisa need lehel <a href="#/tootajad">Töötajad</a>.' : "Sind pole veel ühtegi meeskonda lisatud. Küsi juhilt."}</div>`;
+        main.innerHTML = `<h1>Kalender</h1>
+          <div class="empty">Sind pole veel ühtegi meeskonda lisatud. Küsi juhilt.</div>`;
         return;
       }
     }
@@ -800,10 +801,11 @@
 
     main.innerHTML = `
       <div class="cal-top">
-        <h1>${mode === "team" && isAdmin() ? "Meeskonna kalender" : "Kalender"}</h1>
-        ${mode === "team" && isAdmin() ? `
-          <label class="team-pick"><span class="sr-only">Meeskond</span>
+        <h1>Kalender</h1>
+        ${isAdmin() ? `
+          <label class="team-pick"><span class="sr-only">Näita</span>
             <select id="cal-brigade">
+              <option value="">Kõik meeskonnad</option>
               ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
             </select></label>` : mode === "team" ? `<span class="team-name">${esc(brigadeName(showBrigade))}</span>` : ""}
       </div>
