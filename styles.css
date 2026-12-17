@@ -253,3 +253,109 @@ button.cal-item:hover { text-decoration: underline; }
   .row-actions .btn { margin: 4px 8px 4px 0; }
   .row-actions .btn + .btn { margin-left: 0; }
 }
+
+/* ===== Sizing and phone layout (colors unchanged) ===== */
+
+/* Buttons: one clear size, readable case, no wrapping */
+.btn {
+  min-height: 48px; padding: 10px 20px; font-size: 0.9rem;
+  letter-spacing: 0.02em; white-space: nowrap; gap: 6px;
+}
+.btn-small { min-height: 44px; padding: 6px 14px; font-size: 0.8rem; }
+.link-button { min-height: 44px; padding: 6px 14px; white-space: nowrap; font-size: 0.9rem; }
+.seg button { min-height: 48px; }
+
+/* Calendar header: month on its own line, three equal buttons under it */
+.cal-bar { flex-direction: column; align-items: flex-start; gap: 10px; }
+.cal-title { margin: 0; text-align: left; min-width: 0; }
+.cal-buttons { display: flex; gap: 10px; }
+
+/* Tables: keep the label column hidden on wide screens */
+@media (min-width: 641px) {
+  .stack td::before { display: none; }
+}
+
+@media (max-width: 640px) {
+  html { font-size: 17px; }
+  .page { padding: 18px 14px 60px; }
+  h1 { font-size: 1.5rem; margin-bottom: 0.4em; }
+  h2 { font-size: 1.1rem; }
+  .lead { font-size: 1rem; margin-bottom: 18px; }
+  section + section { margin-top: 32px; }
+
+  /* Header: logo left, log out right, name hidden to save space */
+  .topbar-inner { padding: 10px 14px; flex-wrap: nowrap; }
+  .brand img { height: 28px; }
+  #user-name { display: none; }
+
+  /* Menu: big buttons in a 2-column grid, current page in red */
+  .mainnav { border-top: none; padding: 0 14px 12px; }
+  .mainnav ul { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0; }
+  .mainnav a {
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    min-height: 48px; padding: 8px 6px; font-size: 0.85rem; letter-spacing: 0.02em;
+    border: 2px solid #555; border-bottom-width: 2px;
+  }
+  .mainnav a[aria-current="page"] { background: var(--red); border-color: var(--red); }
+  .nav-count { margin-left: 6px; background: #fff; color: var(--red); }
+  .mainnav a[aria-current="page"] .nav-count { background: #fff; color: var(--red); }
+
+  /* Boxes */
+  .panel { padding: 16px; border-left-width: 5px; margin-bottom: 20px; }
+  .card { padding: 16px; margin-bottom: 14px; }
+  .toolbar { padding: 12px 14px; gap: 12px; }
+  .form-grid { grid-template-columns: 1fr; gap: 14px; }
+  input, select, textarea { min-height: 50px; }
+
+  /* Buttons: form buttons fill the width, card buttons share it */
+  .actions { gap: 10px; margin-top: 16px; }
+  .actions .btn { flex: 1 1 0; min-width: 0; padding-left: 10px; padding-right: 10px; }
+  form > .actions .btn[type="submit"] { flex-basis: 100%; }
+  .actions .plain-link { flex-basis: 100%; text-align: center; padding: 8px 0; }
+  .work-top { flex-direction: column; gap: 6px; }
+  .work-top .actions { width: 100%; margin-top: 4px; }
+  .req-top { flex-direction: column; gap: 8px; }
+
+  /* Calendar */
+  .cal-buttons { width: 100%; }
+  .cal-buttons .btn { flex: 1 1 0; padding: 6px 4px; }
+  .cal-legend { gap: 6px 18px; font-size: 0.95rem; margin-bottom: 14px; }
+  .cal-cell { padding: 12px; margin-bottom: 10px; }
+  .inline-field label { width: 100%; }
+
+  /* Tables turn into simple cards, one row per line */
+  .table-wrap { overflow: visible; }
+  .stack, .stack tbody, .stack tr, .stack td { display: block; width: 100%; }
+  .stack thead { display: none; }
+  .stack tr { border: 2px solid var(--line); padding: 10px 14px; margin-bottom: 12px; background: #fff; }
+  .stack td { border: none; padding: 6px 0; }
+  .stack td::before { display: block; font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .stack td select { width: 100%; }
+  .stack .row-actions { display: flex; gap: 10px; padding-top: 10px; }
+  .stack .row-actions .btn { flex: 1 1 0; margin: 0; }
+  .stack .pw-row { border-color: var(--focus); }
+  .stack .pw-row td { background: none; }
+
+  .t-away td:nth-child(1)::before { content: "Töötaja"; }
+  .t-away td:nth-child(2)::before { content: "Periood"; }
+  .t-away td:nth-child(3)::before { content: "Liik"; }
+  .t-away td:nth-child(4)::before { content: "Päevi"; }
+  .t-done td:nth-child(1)::before { content: "Töötaja"; }
+  .t-done td:nth-child(2)::before { content: "Periood"; }
+  .t-done td:nth-child(3)::before { content: "Liik"; }
+  .t-done td:nth-child(4)::before { content: "Otsus"; }
+  .people-table tr:not(.pw-row) td:nth-child(2)::before { content: "Meeskond"; }
+  .people-table tr:not(.pw-row) td:nth-child(3)::before { content: "Roll"; }
+  .t-teams td:nth-child(2)::before { content: "Töötajaid"; }
+
+  .name-list li { font-size: 1rem; padding: 12px 2px; }
+  .toast { bottom: 16px; width: calc(100% - 28px); text-align: center; }
+}
+@media (max-width: 640px) {
+  .inline-field { display: block; }
+  .inline-field label { display: block; margin-bottom: 6px; }
+  .inline-field select { width: 100%; }
+}
+@media (min-width: 641px) {
+  .mainnav a { padding: 14px 14px; font-size: 0.9rem; white-space: nowrap; }
+}

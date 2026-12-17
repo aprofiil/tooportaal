@@ -69,7 +69,7 @@
     if (/BAD_INPUT/i.test(m)) return "Sisesta nimi ja korrektne e-posti aadress.";
     if (/NOT_ADMIN/i.test(m)) return "Selleks on vaja juhi õigusi.";
     if (/CANNOT_DELETE_SELF/i.test(m)) return "Iseennast ei saa eemaldada.";
-    if (/brigades_name_key|duplicate key.*brigades/i.test(m)) return "Sellise nimega brigaad on juba olemas.";
+    if (/brigades_name_key|duplicate key.*brigades/i.test(m)) return "Sellise nimega meeskond on juba olemas.";
     if (/rate limit|too many/i.test(m)) return "Liiga palju katseid. Oota mõni minut ja proovi uuesti.";
     if (/dates_in_order/i.test(m)) return "Lõppkuupäev ei saa olla enne alguskuupäeva.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Ühendus puudub. Kontrolli internetti ja proovi uuesti.";
@@ -104,20 +104,21 @@
 
   /* ---------- routing ---------- */
 
-  // Managers: requests, calendar, work plan, employees.
-  // Employees: calendar, own time off, colleague names.
+  // Everyone starts with: main calendar, team calendar, own time off.
+  // Managers also get requests, work plan and employees; employees get colleague names.
   const ROUTES = {
+    "kalender": { title: "Kalender", render: () => renderCalendar("all") },
+    "meeskond": { title: "Meeskonna kalender", render: () => renderCalendar("team") },
+    "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
-    "kalender": { title: "Kalender", render: renderCalendar },
     "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
     "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
-    "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
     "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
-  const NAV_ADMIN = ["taotlused", "kalender", "plaan", "tootajad", "puhkus"];
-  const NAV_EMPLOYEE = ["kalender", "puhkus", "kolleegid"];
+  const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "plaan", "tootajad"];
+  const NAV_EMPLOYEE = ["kalender", "meeskond", "puhkus", "kolleegid"];
 
-  const homeRoute = () => (isAdmin() ? "taotlused" : "kalender");
+  const homeRoute = () => "kalender";
   const allowed = (r) => (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).includes(r);
 
   function currentRoute() {
@@ -325,14 +326,14 @@
         <h1>Tööplaan</h1>
         ${!p.adding ? `<button class="btn" data-act="add">Lisa uus töö</button>` : ""}
       </div>
-      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali brigaad, siis näeb töö ka brigaadi kalendris.</p>
+      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali meeskond, siis näeb töö ka meeskonna kalendris.</p>
       ${p.adding ? workForm(null) : ""}
       <div class="toolbar">
         <div class="field inline-field"><label for="plan-brigade">Näita</label>
           <select id="plan-brigade" data-act="brigade">
-            <option value="">Kõik brigaadid</option>
+            <option value="">Kõik meeskonnad</option>
             ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${p.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
-            <option value="none" ${p.brigade === "none" ? "selected" : ""}>Brigaadita tööd</option>
+            <option value="none" ${p.brigade === "none" ? "selected" : ""}>Meeskonnata tööd</option>
           </select></div>
         <label class="checkbox"><input type="checkbox" data-act="past" ${p.past ? "checked" : ""}> Näita ka möödunud töid (90 päeva)</label>
       </div>
@@ -349,7 +350,7 @@
 
   function workInfoRows(it) {
     const rows = [];
-    rows.push(["Brigaad", it.brigade_id ? esc(brigadeName(it.brigade_id)) : "Määramata"]);
+    rows.push(["Meeskond", it.brigade_id ? esc(brigadeName(it.brigade_id)) : "Määramata"]);
     if (it.assigned_to) rows.push(["Vastutaja", esc(personName(it.assigned_to))]);
     if (it.client_name) rows.push(["Klient", esc(it.client_name)]);
     if (it.client_phone) rows.push(["Telefon", `<a href="tel:${esc(it.client_phone.replace(/\s/g, ""))}">${esc(it.client_phone)}</a>`]);
@@ -406,7 +407,7 @@
             <input id="wf-start" name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
           <div class="field"><label for="wf-end">Lõpp</label>
             <input id="wf-end" name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
-          <div class="field"><label for="wf-brigade">Brigaad</label>
+          <div class="field"><label for="wf-brigade">Meeskond</label>
             <select id="wf-brigade" name="brigade_id"><option value="">Määramata</option>
               ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${b.id === v.brigade_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
             </select></div>
@@ -592,7 +593,7 @@
       <section>
         <h2>Kes on eemal</h2>
         ${upcoming.data.length === 0 ? '<div class="empty">Kinnitatud puhkusi lähiajal pole.</div>' : `
-          <div class="table-wrap"><table>
+          <div class="table-wrap"><table class="stack t-away">
             <thead><tr><th>Töötaja</th><th>Periood</th><th>Liik</th><th>Päevi</th></tr></thead>
             <tbody>${upcoming.data.map((r) => `<tr><td><strong>${who(r.user_id)}</strong></td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${dayCounts(r.start_date, r.end_date).work} tööpäeva</td></tr>`).join("")}</tbody>
           </table></div>`}
@@ -600,7 +601,7 @@
       <section>
         <h2>Viimased otsused</h2>
         ${done.data.length === 0 ? '<div class="empty">Otsuseid veel pole.</div>' : `
-          <div class="table-wrap"><table>
+          <div class="table-wrap"><table class="stack t-done">
             <thead><tr><th>Töötaja</th><th>Periood</th><th>Liik</th><th>Otsus</th><th></th></tr></thead>
             <tbody>${done.data.map((r) => `<tr><td>${who(r.user_id)}</td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${statusBadge(r.status)}</td>
               <td><button class="plain-link" data-undo="${esc(r.id)}">Muuda ootel olekusse</button></td></tr>`).join("")}</tbody>
@@ -629,15 +630,28 @@
   const MONTHS = ["jaanuar", "veebruar", "märts", "aprill", "mai", "juuni", "juuli", "august", "september", "oktoober", "november", "detsember"];
   const WEEKDAYS = ["Esmaspäev", "Teisipäev", "Kolmapäev", "Neljapäev", "Reede", "Laupäev", "Pühapäev"];
 
-  async function renderCalendar() {
+  // mode "all": every team. mode "team": employees see their own team, managers pick one.
+  async function renderCalendar(mode) {
     const myBrigade = state.me.brigade_id && state.brigades[state.me.brigade_id] ? state.me.brigade_id : null;
     if (!state.cal) {
       const n = new Date();
-      state.cal = { y: n.getFullYear(), m: n.getMonth(), view: !isAdmin() && myBrigade ? "brigade" : "all", brigade: "", selected: null };
+      state.cal = { y: n.getFullYear(), m: n.getMonth(), brigade: "", selected: null };
     }
     const c = state.cal;
-    // Which brigade is shown: employees see their own or everything; managers pick any.
-    const showBrigade = isAdmin() ? c.brigade : (c.view === "brigade" ? myBrigade : "");
+    const again = () => renderCalendar(mode);
+    let showBrigade = "";
+    if (mode === "team") {
+      if (isAdmin()) {
+        const teams = brigadeList();
+        if (!c.brigade || !state.brigades[c.brigade]) c.brigade = myBrigade || (teams[0] ? teams[0].id : "");
+        showBrigade = c.brigade;
+      } else showBrigade = myBrigade;
+      if (!showBrigade) {
+        main.innerHTML = `<h1>Meeskonna kalender</h1>
+          <div class="empty">${isAdmin() ? 'Meeskondi pole veel. Lisa need lehel <a href="#/tootajad">Töötajad</a>.' : "Sind pole veel ühtegi meeskonda lisatud. Küsi juhilt."}</div>`;
+        return;
+      }
+    }
     const first = new Date(c.y, c.m, 1), last = new Date(c.y, c.m + 1, 0);
     const from = ymd(first), to = ymd(last);
 
@@ -692,28 +706,24 @@
     }
 
     const sel = c.selected && workById[c.selected];
-    const viewName = showBrigade ? brigadeName(showBrigade) : "Üldkalender";
 
     main.innerHTML = `
-      <h1>Kalender</h1>
-      ${isAdmin() ? `
+      <h1>${mode === "team" ? "Meeskonna kalender" : "Kalender"}</h1>
+      ${mode === "team" && isAdmin() ? `
         <div class="toolbar">
-          <div class="field inline-field"><label for="cal-brigade">Näita</label>
+          <div class="field inline-field"><label for="cal-brigade">Meeskond</label>
             <select id="cal-brigade">
-              <option value="">Üldkalender (kõik brigaadid)</option>
               ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
             </select></div>
-        </div>` : myBrigade ? `
-        <div class="seg cal-views" role="group" aria-label="Kalendri vaade">
-          <button type="button" data-view="brigade" aria-pressed="${c.view === "brigade"}">Minu brigaad: ${esc(brigadeName(myBrigade))}</button>
-          <button type="button" data-view="all" aria-pressed="${c.view !== "brigade"}">Üldkalender</button>
-        </div>` : `<p class="lead">Sind pole veel brigaadi lisatud, seega näed üldkalendrit.</p>`}
-      <p class="lead">${showBrigade ? "Brigaadi " + esc(viewName) + " tööd ja puhkused." : "Kõigi brigaadide tööd ja puhkused."} Vajuta tööle, et näha aadressi ja muid andmeid.${isAdmin() ? " Kollased on ootel taotlused." : ""}</p>
+        </div>` : ""}
+      <p class="lead">${mode === "team" ? (isAdmin() ? "" : "Sinu meeskond: <strong>" + esc(brigadeName(showBrigade)) + "</strong>. ") + "Ainult selle meeskonna tööd ja puhkused." : "Kõigi meeskondade tööd ja puhkused."} Vajuta tööle, et näha aadressi.</p>
       <div class="cal-bar">
-        <button class="btn btn-secondary btn-small" data-cal="-1">Eelmine kuu</button>
         <h2 class="cal-title" aria-live="polite">${cap(MONTHS[c.m])} ${c.y}</h2>
-        <button class="btn btn-secondary btn-small" data-cal="1">Järgmine kuu</button>
-        <button class="btn btn-secondary btn-small" data-cal="0">Tänane kuu</button>
+        <div class="cal-buttons">
+          <button class="btn btn-secondary btn-small" data-cal="-1" aria-label="Eelmine kuu">&lsaquo; Eelmine</button>
+          <button class="btn btn-secondary btn-small" data-cal="0" aria-label="Tänane kuu">Täna</button>
+          <button class="btn btn-secondary btn-small" data-cal="1" aria-label="Järgmine kuu">Järgmine &rsaquo;</button>
+        </div>
       </div>
       <ul class="cal-legend">
         <li><span class="sw cal-work"></span>Töö</li>
@@ -743,17 +753,16 @@
       const step = Number(b.dataset.cal);
       const d = step === 0 ? new Date() : new Date(c.y, c.m + step, 1);
       c.y = d.getFullYear(); c.m = d.getMonth(); c.selected = null;
-      renderCalendar();
+      again();
     }));
-    main.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { c.view = b.dataset.view; c.selected = null; renderCalendar(); }));
     const cb = main.querySelector("#cal-brigade");
-    if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; c.selected = null; renderCalendar(); });
+    if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; c.selected = null; again(); });
     main.querySelectorAll("[data-work]").forEach((b) => b.addEventListener("click", async () => {
-      c.selected = b.dataset.work; await renderCalendar();
+      c.selected = b.dataset.work; await again();
       const p = document.getElementById("cal-detail"); if (p) { p.scrollIntoView({ block: "start" }); p.focus(); }
     }));
     const close = main.querySelector("[data-close]");
-    if (close) close.addEventListener("click", () => { c.selected = null; renderCalendar(); });
+    if (close) close.addEventListener("click", () => { c.selected = null; again(); });
   }
 
   /* ---------- colleagues (employees, names only) ---------- */
@@ -769,14 +778,14 @@
     const managers = people.filter((p) => p.role === "admin" && !p.brigade_id);
     const others = people.filter((p) => p.role !== "admin" && !p.brigade_id);
     if (managers.length) groups.unshift({ title: "Juhid", list: managers });
-    if (others.length) groups.push({ title: "Brigaadita", list: others });
+    if (others.length) groups.push({ title: "Meeskonnata", list: others });
 
     main.innerHTML = `
       <h1>Kolleegid</h1>
-      <p class="lead">Kõik töötajad brigaadide kaupa. Märge "Eemal" näitab, kes on täna puhkusel või muul põhjusel ära.</p>
+      <p class="lead">Kõik töötajad meeskondade kaupa. Märge "Eemal" näitab, kes on täna puhkusel või muul põhjusel ära.</p>
       ${groups.filter((g) => g.list.length).map((g) => `
         <section class="people-group">
-          <h2>${esc(g.title)}${state.me.brigade_id && g.title === brigadeName(state.me.brigade_id) ? " (sinu brigaad)" : ""}</h2>
+          <h2>${esc(g.title)}${state.me.brigade_id && g.title === brigadeName(state.me.brigade_id) ? " (sinu meeskond)" : ""}</h2>
           <ul class="name-list">
             ${g.list.map((p) => `<li><span>${esc(p.full_name || "Nimi puudub")}${p.id === state.me.id ? " (sina)" : ""}</span>
               ${awayIds.has(p.id) ? '<span class="status status-pending">Eemal</span>' : ""}</li>`).join("")}
@@ -792,13 +801,13 @@
     const brigades = brigadeList();
     const link = location.origin + location.pathname;
     const count = (bid) => people.filter((p) => p.brigade_id === bid).length;
-    const brigadeOptions = (selected) => `<option value="">Brigaadita</option>` +
+    const brigadeOptions = (selected) => `<option value="">Meeskonnata</option>` +
       brigades.map((b) => `<option value="${esc(b.id)}" ${b.id === selected ? "selected" : ""}>${esc(b.name)}</option>`).join("");
     const cr = state.created;
 
     main.innerHTML = `
       <h1>Töötajad</h1>
-      <p class="lead">Loo siin töötajale konto ja lisa ta brigaadi. Anna talle e-posti aadress ja parool, millega ta tööportaali sisse logib.</p>
+      <p class="lead">Loo siin töötajale konto ja lisa ta meeskonda. Anna talle e-posti aadress ja parool, millega ta tööportaali sisse logib.</p>
 
       ${cr ? `<div class="notice" id="created-msg" tabindex="-1">
           Konto on loodud. Anna töötajale ${esc(cr.name)} need andmed:<br>
@@ -813,8 +822,8 @@
           <div class="field"><label for="n-email">E-posti aadress</label><input id="n-email" name="email" type="email" autocomplete="off" required></div>
           <div class="field"><label for="n-pass">Parool</label><input id="n-pass" name="password" type="text" autocomplete="off" minlength="8" required>
             <span class="hint">Vähemalt 8 märki. Kui töötaja parooli unustab, saad allpool talle uue määrata.</span></div>
-          <div class="field"><label for="n-brigade">Brigaad</label><select id="n-brigade" name="brigade_id">${brigadeOptions("")}</select>
-            ${brigades.length ? "" : '<span class="hint">Brigaade pole veel. Lisa need allpool.</span>'}</div>
+          <div class="field"><label for="n-brigade">Meeskond</label><select id="n-brigade" name="brigade_id">${brigadeOptions("")}</select>
+            ${brigades.length ? "" : '<span class="hint">Meeskondi pole veel. Lisa need allpool.</span>'}</div>
           <div class="field"><label for="n-role">Roll</label>
             <select id="n-role" name="role"><option value="employee">Töötaja</option><option value="admin">Juht (näeb taotlusi, tööplaani ja töötajaid)</option></select></div>
         </div>
@@ -823,12 +832,12 @@
       </form>
 
       <section>
-        <h2>Meeskond (${people.length})</h2>
-        <div class="table-wrap"><table class="people-table">
-          <thead><tr><th>Nimi</th><th>Brigaad</th><th>Roll</th><th></th></tr></thead>
+        <h2>Töötajad (${people.length})</h2>
+        <div class="table-wrap"><table class="stack people-table">
+          <thead><tr><th>Nimi</th><th>Meeskond</th><th>Roll</th><th></th></tr></thead>
           <tbody>${people.map((p) => `<tr>
             <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}<br><span class="muted">${esc(p.email)}</span></td>
-            <td><select data-brigade="${esc(p.id)}" aria-label="Brigaad: ${esc(p.full_name || p.email)}">${brigadeOptions(p.brigade_id)}</select></td>
+            <td><select data-brigade="${esc(p.id)}" aria-label="Meeskond: ${esc(p.full_name || p.email)}">${brigadeOptions(p.brigade_id)}</select></td>
             <td>${p.id === state.me.id ? "Juht" : `<select data-role="${esc(p.id)}" aria-label="Roll: ${esc(p.full_name || p.email)}">
                 <option value="employee" ${p.role === "employee" ? "selected" : ""}>Töötaja</option>
                 <option value="admin" ${p.role === "admin" ? "selected" : ""}>Juht</option></select>`}</td>
@@ -849,17 +858,17 @@
       </section>
 
       <section>
-        <h2>Brigaadid (${brigades.length})</h2>
+        <h2>Meeskonnad (${brigades.length})</h2>
         <form class="panel" id="brigade-form" novalidate>
           <div class="form-grid">
-            <div class="field"><label for="b-name">Uue brigaadi nimi</label><input id="b-name" name="name" placeholder="Näiteks: Brigaad 1" required></div>
+            <div class="field"><label for="b-name">Uue meeskonna nimi</label><input id="b-name" name="name" placeholder="Näiteks: Meeskond 1" required></div>
           </div>
           <div class="form-msg" hidden></div>
-          <div class="actions"><button class="btn" type="submit">Lisa brigaad</button></div>
+          <div class="actions"><button class="btn" type="submit">Lisa meeskond</button></div>
         </form>
-        ${brigades.length === 0 ? '<div class="empty">Brigaade pole veel lisatud.</div>' : `
-          <div class="table-wrap"><table>
-            <thead><tr><th>Brigaad</th><th>Töötajaid</th><th></th></tr></thead>
+        ${brigades.length === 0 ? '<div class="empty">Meeskondi pole veel lisatud.</div>' : `
+          <div class="table-wrap"><table class="stack t-teams">
+            <thead><tr><th>Meeskond</th><th>Töötajaid</th><th></th></tr></thead>
             <tbody>${brigades.map((b) => `<tr><td><strong>${esc(b.name)}</strong></td><td>${count(b.id)}</td>
               <td class="row-actions"><button class="btn btn-secondary btn-small" data-rename="${esc(b.id)}">Muuda nime</button>
                 <button class="btn btn-secondary btn-small" data-delbrigade="${esc(b.id)}">Kustuta</button></td></tr>`).join("")}</tbody>
@@ -886,7 +895,7 @@
     main.querySelectorAll("[data-brigade]").forEach((s) => s.addEventListener("change", async () => {
       const { error } = await sb.from("profiles").update({ brigade_id: s.value || null }).eq("id", s.dataset.brigade);
       if (error) return toast(friendlyError(error));
-      toast("Brigaad on muudetud."); state.created = null; renderPeople();
+      toast("Meeskond on muudetud."); state.created = null; renderPeople();
     }));
     main.querySelectorAll("[data-role]").forEach((s) => s.addEventListener("change", async () => {
       const { error } = await sb.from("profiles").update({ role: s.value }).eq("id", s.dataset.role);
@@ -921,16 +930,16 @@
     const bf = main.querySelector("#brigade-form");
     bf.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(bf);
-      if (!d.name) return showError(bf, { message: "Sisesta brigaadi nimi." });
+      if (!d.name) return showError(bf, { message: "Sisesta meeskonna nimi." });
       busy(bf.querySelector("button[type=submit]"), async () => {
         const { error } = await sb.from("brigades").insert({ name: d.name });
         if (error) return showError(bf, error);
-        toast("Brigaad " + d.name + " on lisatud."); state.created = null; renderPeople();
+        toast("Meeskond " + d.name + " on lisatud."); state.created = null; renderPeople();
       });
     });
     main.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", async () => {
       const cur = brigadeName(b.dataset.rename);
-      const name = (prompt("Brigaadi uus nimi:", cur) || "").trim();
+      const name = (prompt("Meeskonna uus nimi:", cur) || "").trim();
       if (!name || name === cur) return;
       const { error } = await sb.from("brigades").update({ name }).eq("id", b.dataset.rename);
       if (error) return toast(friendlyError(error));
@@ -938,10 +947,10 @@
     }));
     main.querySelectorAll("[data-delbrigade]").forEach((b) => b.addEventListener("click", async () => {
       const name = brigadeName(b.dataset.delbrigade);
-      if (!confirm(`Kas kustutada brigaad ${name}? Töötajad ja tööd jäävad alles, aga ilma brigaadita.`)) return;
+      if (!confirm(`Kas kustutada meeskond ${name}? Töötajad ja tööd jäävad alles, aga ilma meeskonnata.`)) return;
       const { error } = await sb.from("brigades").delete().eq("id", b.dataset.delbrigade);
       if (error) return toast(friendlyError(error));
-      toast("Brigaad on kustutatud."); state.created = null; renderPeople();
+      toast("Meeskond on kustutatud."); state.created = null; renderPeople();
     }));
   }
 })();
