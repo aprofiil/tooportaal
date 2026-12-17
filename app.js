@@ -871,6 +871,15 @@
   /* ---------- work hours ---------- */
 
   const fmtH = (n) => Number(n).toLocaleString("et-EE", { maximumFractionDigits: 2 }) + " h";
+  // Hours between two "HH:MM" times; an end before the start means the shift ran past midnight.
+  const spanHours = (a, b) => {
+    if (!a || !b) return 0;
+    const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number);
+    let min = (bh * 60 + bm) - (ah * 60 + am);
+    if (min <= 0) min += 24 * 60;
+    return Math.round(min / 60 * 100) / 100;
+  };
+  const timeSpan = (r) => r.start_time && r.end_time ? fmtTime(r.start_time) + " - " + fmtTime(r.end_time) : "";
   const daysWord = (n) => n + (n === 1 ? " päev" : " päeva");
   const WD_SHORT = ["P", "E", "T", "K", "N", "R", "L"];
   const dayLabel = (s) => { const d = parseDate(s); return WD_SHORT[d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + "."; };
@@ -908,15 +917,15 @@
       </div>
       <form class="panel" id="h-form" novalidate>
         <h2>${ed ? "Muuda tunde" : "Lisa tunnid"}</h2>
+        <div class="field"><label for="h-date">Kuupäev</label>
+          <input id="h-date" name="work_date" type="date" value="${esc(ed ? ed.work_date : (inMonth ? todayStr() : from))}" required></div>
         <div class="hours-row">
-          <div class="field"><label for="h-date">Kuupäev</label>
-            <input id="h-date" name="work_date" type="date" value="${esc(ed ? ed.work_date : (inMonth ? todayStr() : from))}" required></div>
-          <div class="field"><label for="h-hours">Tunnid</label>
-            <input id="h-hours" name="hours" inputmode="decimal" autocomplete="off" placeholder="8" value="${ed ? esc(String(Number(ed.hours)).replace(".", ",")) : ""}" required></div>
+          <div class="field"><label for="h-start">Algus</label>
+            <input id="h-start" name="start_time" type="time" step="900" value="${ed && ed.start_time ? esc(fmtTime(ed.start_time)) : ""}" required></div>
+          <div class="field"><label for="h-end">Lõpp</label>
+            <input id="h-end" name="end_time" type="time" step="900" value="${ed && ed.end_time ? esc(fmtTime(ed.end_time)) : ""}" required></div>
         </div>
-        <div class="quick" role="group" aria-label="Kiirvalik">
-          ${[4, 6, 8, 10, 12].map((h) => `<button type="button" class="chip-btn" data-h="${h}">${h} h</button>`).join("")}
-        </div>
+        <div class="span-preview" id="h-span" aria-live="polite"></div>
         <div class="field" style="margin-top:12px"><label for="h-note">Märkus <span class="muted">(ei ole kohustuslik)</span></label>
           <input id="h-note" name="note" value="${ed ? esc(ed.note) : ""}" placeholder="Näiteks: objekt, ületunnid"></div>
         <div class="form-msg" hidden></div>
@@ -932,7 +941,7 @@
           ${rows.map((r) => `
             <li>
               <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
-              <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+              <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${timeSpan(r) || r.note ? `<span>${[timeSpan(r), esc(r.note)].filter(Boolean).join(", ")}</span>` : ""}</span>
               <span class="hl-acts">
                 <button class="plain-link" data-edit="${esc(r.id)}">Muuda</button>
                 <button class="plain-link" data-del="${esc(r.id)}">Kustuta</button>
@@ -941,20 +950,24 @@
         </ul>`}
       </section>`;
 
-    const f = main.querySelector("#h-form"), hi = f.querySelector("#h-hours");
+    const f = main.querySelector("#h-form"), hs = f.querySelector("#h-start"), he = f.querySelector("#h-end"), out = f.querySelector("#h-span");
+    const showSpan = () => {
+      const h = spanHours(hs.value, he.value);
+      out.innerHTML = hs.value && he.value && hs.value !== he.value
+        ? `Kokku: <strong>${fmtH(h)}</strong>${he.value < hs.value ? " (üle südaöö)" : ""}` : "";
+    };
+    hs.addEventListener("input", showSpan); he.addEventListener("input", showSpan); showSpan();
     bindMonth(c, () => { c.edit = null; renderMyHours(); });
-    f.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => {
-      hi.value = b.dataset.h; f.querySelectorAll("[data-h]").forEach((x) => x.classList.toggle("is-on", x === b));
-    }));
     const cancel = f.querySelector("[data-cancel]");
     if (cancel) cancel.addEventListener("click", () => { c.edit = null; renderMyHours(); });
     f.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(f);
-      const h = Number(String(d.hours).replace(",", ".").replace(/[^\d.]/g, ""));
       if (!d.work_date) return showError(f, { message: "Vali kuupäev." });
-      if (!h || h <= 0 || h > 24) return showError(f, { message: "Sisesta tunnid, näiteks 8 või 7,5 (kuni 24)." }), hi.focus();
+      if (!d.start_time || !d.end_time) return showError(f, { message: "Vali, mis kellast mis kellani töötasid." }), (d.start_time ? he : hs).focus();
+      if (d.start_time === d.end_time) return showError(f, { message: "Algus ja lõpp ei saa olla sama kellaaeg." }), he.focus();
+      const h = spanHours(d.start_time, d.end_time);
       busy(f.querySelector("button[type=submit]"), async () => {
-        const row = { user_id: state.me.id, work_date: d.work_date, hours: Math.round(h * 100) / 100, note: d.note || "" };
+        const row = { user_id: state.me.id, work_date: d.work_date, start_time: d.start_time, end_time: d.end_time, hours: h, note: d.note || "" };
         let res;
         if (ed) res = await sb.from("work_hours").update(row).eq("id", ed.id);
         else res = await sb.from("work_hours").upsert(row, { onConflict: "user_id,work_date" });
@@ -965,7 +978,7 @@
       });
     });
     main.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", async () => {
-      c.edit = b.dataset.edit; await renderMyHours(); main.querySelector("#h-hours").focus();
+      c.edit = b.dataset.edit; await renderMyHours(); main.querySelector("#h-start").focus();
     }));
     main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       if (!confirm("Kas kustutada need tunnid?")) return;
@@ -981,7 +994,7 @@
       ${x.list.map((r) => `
         <li>
           <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
-          <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+          <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${timeSpan(r) || r.note ? `<span>${[timeSpan(r), esc(r.note)].filter(Boolean).join(", ")}</span>` : ""}</span>
           <span class="hl-acts"><button class="plain-link" data-del="${esc(r.id)}">Kustuta</button></span>
         </li>`).join("")}
     </ul>`;
@@ -1032,7 +1045,7 @@
                 ${x.list.map((r) => `
                   <li>
                     <span class="hl-day">${esc(dayLabel(r.work_date))}</span>
-                    <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${r.note ? `<span>${esc(r.note)}</span>` : ""}</span>
+                    <span class="hl-main"><strong>${fmtH(r.hours)}</strong>${timeSpan(r) || r.note ? `<span>${[timeSpan(r), esc(r.note)].filter(Boolean).join(", ")}</span>` : ""}</span>
                     <span class="hl-acts"><button class="plain-link" data-del="${esc(r.id)}">Kustuta</button></span>
                   </li>`).join("")}
               </ul>`) : ""}
@@ -1054,12 +1067,12 @@
     if (csv) csv.addEventListener("click", () => {
       const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
       const num = (n) => String(Number(n)).replace(".", ",");
-      const lines = [["Töötaja", "Kuupäev", "Tunnid", "Märkus"].map(q).join(";")];
+      const lines = [["Töötaja", "Kuupäev", "Algus", "Lõpp", "Tunnid", "Märkus"].map(q).join(";")];
       people.forEach((x) => {
-        x.list.forEach((r) => lines.push([x.p.full_name || x.p.email, r.work_date.split("-").reverse().join("."), num(r.hours), r.note].map(q).join(";")));
-        if (x.list.length) lines.push([x.p.full_name || x.p.email, "KOKKU", num(x.total), ""].map(q).join(";"));
+        x.list.forEach((r) => lines.push([x.p.full_name || x.p.email, r.work_date.split("-").reverse().join("."), r.start_time ? fmtTime(r.start_time) : "", r.end_time ? fmtTime(r.end_time) : "", num(r.hours), r.note].map(q).join(";")));
+        if (x.list.length) lines.push([x.p.full_name || x.p.email, "KOKKU", "", "", num(x.total), ""].map(q).join(";"));
       });
-      lines.push([c.person ? "KOKKU" : "KÕIK KOKKU", "", num(grand), ""].map(q).join(";"));
+      lines.push([c.person ? "KOKKU" : "KÕIK KOKKU", "", "", "", num(grand), ""].map(q).join(";"));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

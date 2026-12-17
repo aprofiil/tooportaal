@@ -682,12 +682,7 @@ body.sheet-open { overflow: hidden; }
 .total-big small { color: var(--muted); font-size: 0.95rem; }
 .hours-team { display: block; margin-top: 12px; }
 .hours-team select { width: 100%; }
-.hours-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
 .hours-row .field { margin: 0; }
-#h-hours { font-size: 1.2rem; font-weight: 700; }
-.quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.quick .chip-btn { min-height: 40px; min-width: 56px; }
-.chip-btn.is-on { background: var(--text); color: #fff; }
 .hours-list { list-style: none; margin: 0; padding: 0; }
 .hours-list li {
   display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #fff;
@@ -717,8 +712,11 @@ body.sheet-open { overflow: hidden; }
   .hours-list li { padding: 10px 12px; gap: 10px; }
   .hl-day { width: 56px; }
   .hl-acts { flex-direction: column; gap: 4px; align-items: flex-end; }
-  .quick .chip-btn { flex: 1 1 0; min-width: 0; padding: 6px 4px; }
   /* 8 items in the manager bar */
   .mainnav ul:has(> li:nth-child(8)) a, .mainnav ul:has(> li:nth-child(8)) .nav-bell { font-size: 0.56rem; }
   .mainnav ul:has(> li:nth-child(8)) .nav-icon { padding: 3px 7px; }
 }
+.span-preview { min-height: 1.6em; margin: 8px 0 0; font-size: 1.05rem; color: var(--muted); }
+.span-preview strong { color: var(--red); font-size: 1.25rem; }
+.hours-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+#h-start, #h-end { font-size: 1.15rem; font-weight: 700; }
