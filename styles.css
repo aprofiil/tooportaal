@@ -730,3 +730,22 @@ body.sheet-open { overflow: hidden; }
 .invite-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .invite-list .row-actions { display: flex; gap: 8px; }
 @media (max-width: 640px) { .invite-list .row-actions { width: 100%; } .invite-list .row-actions .btn { flex: 1 1 0; } }
+
+/* Installed app: keep the header clear of the phone's status bar and notch */
+.topbar { padding-top: env(safe-area-inset-top); }
+@media (max-width: 640px) { .topbar-inner { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); } }
+@media (display-mode: standalone) {
+  body { overscroll-behavior-y: none; }
+  .sheet-backdrop .sheet { max-height: calc(100vh - env(safe-area-inset-top) - 12px); }
+}
+
+/* Install help page */
+.install-card { padding: 18px 18px 14px; }
+.install-card h2 { margin-bottom: 10px; }
+.install-card #install-now { width: 100%; margin-bottom: 12px; }
+.install-steps { margin: 0 0 10px; padding-left: 1.4em; }
+.install-steps li { margin-bottom: 8px; line-height: 1.45; }
+.kbd { display: inline-block; border: 1px solid #c9cccb; border-radius: 6px; padding: 0 6px; font-weight: 700; }
+.copy-row { display: flex; gap: 8px; }
+.copy-row input { flex: 1; min-width: 0; font-size: 0.9rem; }
+.install-link { font-weight: 700; }

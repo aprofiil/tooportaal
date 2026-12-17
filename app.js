@@ -172,6 +172,11 @@
 
   async function route() {
     if (state.recovering) return renderNewPassword();
+    if (location.hash.replace(/^#\/?/, "") === "paigalda") {
+      document.title = "Paigalda telefoni | A-Profiil tööportaal";
+      if (state.session && state.me) renderNav(); else nav.hidden = true;
+      return renderInstall();
+    }
     if (!state.session) return renderLogin();
     if (!state.me) return renderNoAccess();
     const r = currentRoute();
@@ -275,7 +280,8 @@
               <button class="plain-link" type="button" id="forgot">Unustasid parooli?</button>
             </div>
           </form>
-          <p class="hint-block">Kontot pole? Konto loob sulle juht.</p>`}
+          <p class="hint-block">Kontot pole? Konto loob sulle juht.</p>
+          <p><a href="#/paigalda" class="install-link">Paigalda tööportaal telefoni</a></p>`}
       </div>`;
 
     const forgot = main.querySelector("#forgot");
@@ -1094,6 +1100,76 @@
     });
   }
 
+  /* ---------- install on a phone ---------- */
+
+  let installPrompt = null; // Android/Chrome lets us show its install dialog from our own button
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); installPrompt = e;
+    const b = document.getElementById("install-now"); if (b) b.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => { installPrompt = null; toast("Rakendus on paigaldatud. Leiad selle avaekraanilt."); });
+
+  const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const appLink = () => location.origin + location.pathname;
+
+  function renderInstall() {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const android = /Android/.test(ua);
+    const iosNotSafari = ios && /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+    const iosSteps = `
+      <section class="card install-card">
+        <h2>iPhone ja iPad</h2>
+        ${iosNotSafari ? '<div class="error">Ava see leht <strong>Safari</strong> brauseris. Teistes brauserites iPhone rakendust paigaldada ei saa.</div>' : ""}
+        <ol class="install-steps">
+          <li>Ava tööportaal <strong>Safari</strong> brauseris.</li>
+          <li>Vajuta all ribal nuppu <strong>Jaga</strong> <span class="kbd" aria-hidden="true">&#8679;</span> (ruut, millest tuleb nool üles).</li>
+          <li>Keri alla ja vali <strong>Lisa avaekraanile</strong>.</li>
+          <li>Vajuta üleval paremal <strong>Lisa</strong>.</li>
+        </ol>
+        <p class="muted">Avaekraanile tekib punase A-ga ikoon "Tööportaal".</p>
+      </section>`;
+    const androidSteps = `
+      <section class="card install-card">
+        <h2>Android</h2>
+        <button class="btn" id="install-now" ${installPrompt ? "" : "hidden"}>Paigalda rakendus</button>
+        <ol class="install-steps">
+          <li>Ava tööportaal <strong>Chrome</strong> brauseris.</li>
+          <li>Vajuta üleval paremal <strong>&#8942;</strong> (kolm täppi).</li>
+          <li>Vali <strong>Installi rakendus</strong> või <strong>Lisa avaekraanile</strong>.</li>
+          <li>Kinnita <strong>Installi</strong>.</li>
+        </ol>
+        <p class="muted">Avaekraanile ja rakenduste nimekirja tekib punase A-ga ikoon "Tööportaal".</p>
+      </section>`;
+    main.innerHTML = `
+      <h1>Paigalda telefoni</h1>
+      ${isStandalone() ? '<div class="notice">Tööportaal on selles telefonis juba rakendusena avatud. Midagi pole vaja teha.</div>' : `
+      <p class="lead">Tööportaali saab panna telefoni nagu tavalise rakenduse. Poest pole vaja midagi alla laadida. Uuendused tulevad ise.</p>`}
+      ${ios ? iosSteps + androidSteps : androidSteps + iosSteps}
+      <section class="card install-card">
+        <h2>Link töötajatele</h2>
+        <p>Saada see link töötajale. Ta avab selle telefonis ja teeb ülal olevad sammud.</p>
+        <div class="copy-row"><input id="install-link" readonly value="${esc(appLink())}#/paigalda" aria-label="Paigaldamise link">
+          <button class="btn btn-secondary btn-small" id="copy-link">Kopeeri</button></div>
+      </section>
+      <p><a href="#/">${state.session ? "Tagasi tööportaali" : "Tagasi sisselogimisse"}</a></p>`;
+    const now = document.getElementById("install-now");
+    if (now) now.addEventListener("click", async () => {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      await installPrompt.userChoice; installPrompt = null; now.hidden = true;
+    });
+    document.getElementById("copy-link").addEventListener("click", async () => {
+      const i = document.getElementById("install-link");
+      try { await navigator.clipboard.writeText(i.value); toast("Link on kopeeritud."); }
+      catch (e) { i.select(); toast("Vali link ja kopeeri see."); }
+    });
+  }
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+  }
+
   /* ---------- notifications (bell in the header) ---------- */
 
   state.notifs = [];
@@ -1277,6 +1353,7 @@
       </section>` : ""}
 
       <section>
+        <p class="muted">Tööportaali saab panna telefoni nagu rakenduse. Juhend ja link töötajatele: <a href="#/paigalda">Paigalda telefoni</a>.</p>
         <h2>Töötajad (${people.length})</h2>
         <div class="table-wrap"><table class="stack people-table">
           <thead><tr><th>Nimi</th><th>Meeskond</th><th>Roll</th><th></th></tr></thead>
