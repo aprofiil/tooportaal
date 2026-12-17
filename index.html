@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A-Profiil tööportaal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#/plaan" class="brand" aria-label="A-Profiil tööportaal, avaleht">
+        <img src="assets/logo-white.png" alt="A-Profiil">
+        <span class="brand-sub">Tööportaal</span>
+      </a>
+      <div class="user-box" id="user-box" hidden>
+        <span id="user-name"></span>
+        <button type="button" class="link-button" id="logout">Logi välja</button>
+      </div>
+    </div>
+    <nav class="mainnav" id="mainnav" hidden aria-label="Peamenüü"></nav>
+  </header>
+
+  <main id="main" class="page" tabindex="-1">
+    <p class="loading">Laadin...</p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
