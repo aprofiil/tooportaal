@@ -614,3 +614,42 @@ body.sheet-open { overflow: hidden; }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); border-radius: 10px; }
 }
 @media (hover: none) { .cal-daybtn:hover { background: none; } }
+
+/* Notifications */
+.bell {
+  position: relative; width: 42px; height: 42px; border-radius: 999px; border: 1px solid #5a5757; background: none; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
+}
+.bell:hover, .bell[aria-expanded="true"] { background: #3a3737; }
+.bell-count {
+  position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+  background: var(--red); color: #fff; font-size: 0.7rem; font-weight: 900; line-height: 20px; text-align: center; border: 2px solid var(--dark);
+}
+.notif-panel {
+  position: fixed; z-index: 90; top: 64px; right: max(16px, calc((100vw - 1100px) / 2 + 20px)); width: 380px; max-height: 70vh; overflow-y: auto;
+  background: #fff; border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.25); border: 1px solid #e3e4e4;
+}
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 8px; position: sticky; top: 0; background: #fff; }
+.notif-head h2 { margin: 0; font-size: 1.1rem; }
+.notif-empty { padding: 4px 16px 18px; margin: 0; color: var(--muted); }
+.notif-list { list-style: none; margin: 0; padding: 0 8px 8px; }
+.notif-item {
+  display: flex; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0;
+  border-radius: 10px; padding: 10px 10px; cursor: pointer;
+}
+.notif-item:hover { background: var(--soft); }
+.notif-item.is-unread { background: #fdf1f1; }
+.notif-item.is-unread:hover { background: #f9e4e4; }
+.notif-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; margin-top: 7px; }
+.n-work { background: #2f5d8a; } .n-ok { background: var(--ok-text); } .n-no { background: var(--red); } .n-wait { background: #d1a500; }
+.notif-item:not(.is-unread) .notif-dot { opacity: .35; }
+.notif-text { display: flex; flex-direction: column; min-width: 0; }
+.notif-text span { color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.notif-text small { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+.notif-item:not(.is-unread) strong { font-weight: 700; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .user-box { gap: 10px; }
+  .bell { width: 40px; height: 40px; }
+  .notif-panel { top: 56px; left: 8px; right: 8px; width: auto; max-height: calc(100vh - 56px - 90px); }
+}

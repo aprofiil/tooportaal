@@ -104,10 +104,10 @@
 
   /* ---------- routing ---------- */
 
-  // Everyone starts with: main calendar, team calendar, own time off.
+  // Managers start on the main calendar; employees only have their team calendar.
   // Managers also get requests, work plan and employees; employees get colleague names.
   const ROUTES = {
-    "kalender": { title: "Kalender", render: () => renderCalendar("all") },
+    "kalender": { title: "Kalender", render: () => renderCalendar("all"), admin: true },
     "meeskond": { title: "Meeskonna kalender", render: () => renderCalendar("team") },
     "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
@@ -116,7 +116,7 @@
     "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
   const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "plaan", "tootajad"];
-  const NAV_EMPLOYEE = ["kalender", "meeskond", "puhkus", "kolleegid"];
+  const NAV_EMPLOYEE = ["meeskond", "puhkus", "kolleegid"];
 
   const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", kolleegid: "Kolleegid" };
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -130,7 +130,7 @@
     kolleegid: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
   };
 
-  const homeRoute = () => "kalender";
+  const homeRoute = () => (isAdmin() ? "kalender" : "meeskond");
   const allowed = (r) => (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).includes(r);
 
   function currentRoute() {
@@ -159,6 +159,7 @@
     const r = currentRoute();
     document.title = ROUTES[r].title + " | A-Profiil tööportaal";
     renderNav();
+    loadNotifs();
     try { await ROUTES[r].render(); }
     catch (e) { main.innerHTML = `<div class="error">${esc(friendlyError(e))}</div>`; }
   }
@@ -212,7 +213,7 @@
       const changedUser = (session && session.user.id) !== (state.session && state.session.user.id);
       state.session = session;
       if (event === "SIGNED_OUT") {
-        state.me = null; state.people = {}; state.brigades = {}; state.recovering = false; state.loginTab = "login"; state.cal = null;
+        state.me = null; state.people = {}; state.brigades = {}; state.recovering = false; state.loginTab = "login"; state.cal = null; state.notifs = []; updateBell(); closeNotifs();
         if (location.hash) history.replaceState(null, "", location.pathname);
       }
       if (changedUser || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
@@ -856,6 +857,97 @@
     document.querySelectorAll(".sheet-backdrop").forEach((s) => s.remove());
     document.body.classList.remove("sheet-open");
   }
+
+  /* ---------- notifications (bell in the header) ---------- */
+
+  state.notifs = [];
+  const bell = document.getElementById("bell");
+  const bellCount = document.getElementById("bell-count");
+  let notifPanel = null;
+
+  async function loadNotifs() {
+    if (!state.me) return;
+    const { data, error } = await sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(40);
+    if (error) return;
+    state.notifs = data;
+    updateBell();
+    if (notifPanel) drawNotifs();
+  }
+
+  function updateBell() {
+    const n = state.notifs.filter((x) => !x.read_at).length;
+    bellCount.hidden = n === 0;
+    bellCount.textContent = n > 9 ? "9+" : String(n);
+    bell.setAttribute("aria-label", n ? `Teavitused, ${n} lugemata` : "Teavitused");
+  }
+
+  const NOTIF_ICON = { work_new: "work", request_new: "wait", request_approved: "ok", request_rejected: "no" };
+
+  function drawNotifs() {
+    const unread = state.notifs.some((x) => !x.read_at);
+    notifPanel.innerHTML = `
+      <div class="notif-head">
+        <h2>Teavitused</h2>
+        ${unread ? '<button type="button" class="plain-link" data-readall>Märgi kõik loetuks</button>' : ""}
+      </div>
+      ${state.notifs.length === 0 ? '<p class="notif-empty">Teavitusi pole. Siia tulevad uued tööd ja puhkuste otsused.</p>' : `
+      <ul class="notif-list">
+        ${state.notifs.map((x) => `
+          <li><button type="button" class="notif-item${x.read_at ? "" : " is-unread"}" data-notif="${esc(x.id)}">
+            <span class="notif-dot n-${NOTIF_ICON[x.kind] || "work"}" aria-hidden="true"></span>
+            <span class="notif-text"><strong>${esc(x.title)}</strong><span>${esc(x.body)}</span><small>${esc(fmtStamp(x.created_at))}</small></span>
+          </button></li>`).join("")}
+      </ul>`}`;
+    notifPanel.querySelectorAll("[data-notif]").forEach((b) => b.addEventListener("click", () => openNotif(b.dataset.notif)));
+    const ra = notifPanel.querySelector("[data-readall]");
+    if (ra) ra.addEventListener("click", async () => {
+      const now = new Date().toISOString();
+      await sb.from("notifications").update({ read_at: now }).is("read_at", null);
+      state.notifs.forEach((x) => { if (!x.read_at) x.read_at = now; });
+      updateBell(); drawNotifs();
+    });
+  }
+
+  async function openNotif(id) {
+    const x = state.notifs.find((n) => n.id === id);
+    if (!x) return;
+    if (!x.read_at) {
+      x.read_at = new Date().toISOString(); updateBell();
+      sb.from("notifications").update({ read_at: x.read_at }).eq("id", id).then(() => {});
+    }
+    closeNotifs();
+    if (x.work_item_id) {
+      const target = isAdmin() ? "#/kalender" : "#/meeskond";
+      if (location.hash !== target) { location.hash = target; await new Promise((r) => setTimeout(r, 400)); }
+      openWork(x.work_item_id, () => {});
+    } else if (x.kind === "request_new") location.hash = "#/taotlused";
+    else location.hash = "#/puhkus";
+  }
+
+  function openNotifs() {
+    closeSheet();
+    notifPanel = document.createElement("div");
+    notifPanel.className = "notif-panel";
+    notifPanel.id = "notif-panel";
+    notifPanel.setAttribute("role", "dialog");
+    notifPanel.setAttribute("aria-label", "Teavitused");
+    document.body.appendChild(notifPanel);
+    drawNotifs();
+    bell.setAttribute("aria-expanded", "true");
+    loadNotifs();
+  }
+
+  function closeNotifs() {
+    if (notifPanel) { notifPanel.remove(); notifPanel = null; }
+    bell.setAttribute("aria-expanded", "false");
+  }
+
+  bell.addEventListener("click", (e) => { e.stopPropagation(); notifPanel ? closeNotifs() : openNotifs(); });
+  document.addEventListener("click", (e) => { if (notifPanel && !notifPanel.contains(e.target)) closeNotifs(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && notifPanel) { closeNotifs(); bell.focus(); } });
+  // Check for new notifications every minute, and when the app comes back to the screen.
+  setInterval(() => { if (!document.hidden) loadNotifs(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadNotifs(); });
 
   /* ---------- colleagues (employees, names only) ---------- */
 
