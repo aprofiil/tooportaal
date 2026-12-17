@@ -1,4 +1,4 @@
-// Manager-only actions on employee accounts: create, set a new password, remove.
+// Manager-only actions on employee accounts: create, invite by email, set a new password, remove.
 // Runs on Supabase with the service key, which never reaches the browser.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -47,6 +47,27 @@ Deno.serve(async (req) => {
     if (error) {
       await admin.from("invites").delete().eq("email", email);
       return json({ error: error.message }, 400);
+    }
+    return json({ id: data.user?.id });
+  }
+
+  // Email a link; the person picks their own password when they open it.
+  if (body.action === "invite") {
+    const email = str(body.email).toLowerCase();
+    const full_name = str(body.full_name);
+    const role = body.role === "admin" ? "admin" : "employee";
+    const brigade_id = str(body.brigade_id) || null;
+    if (!full_name || !/^\S+@\S+\.\S+$/.test(email)) return json({ error: "BAD_INPUT" }, 400);
+
+    const { error: invErr } = await admin.from("invites").upsert({ email, full_name, role, brigade_id });
+    if (invErr) return json({ error: invErr.message }, 400);
+    const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name } });
+    if (error) {
+      // Keep nothing half-made if the email could not be sent; the invite row stays so it can be resent.
+      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      const made = list?.users.find((u) => u.email?.toLowerCase() === email && !u.last_sign_in_at && !u.email_confirmed_at);
+      if (made) await admin.auth.admin.deleteUser(made.id);
+      return json({ error: error.message, code: (error as { code?: string }).code ?? "" }, 400);
     }
     return json({ id: data.user?.id });
   }

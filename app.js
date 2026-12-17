@@ -2,6 +2,10 @@
 (function () {
   "use strict";
 
+  // An email invite link opens the app with "type=invite"; an expired link carries an error code.
+  const LINK = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const INVITED = LINK.get("type") === "invite";
+  const LINK_ERROR = LINK.get("error_code") || "";
   const sb = window.supabase.createClient(window.APP_CONFIG.supabaseUrl, window.APP_CONFIG.supabaseKey);
   const main = document.getElementById("main");
   const nav = document.getElementById("mainnav");
@@ -17,7 +21,9 @@
     loginTab: "login",
     created: null,     // last created account, shown once to the manager
     pwFor: null,       // employee whose password form is open
+    welcome: INVITED,  // first visit from an invite: choose a password
   };
+  if (INVITED) state.recovering = true;
 
   /* ---------- helpers ---------- */
 
@@ -70,6 +76,8 @@
     if (/NOT_ADMIN/i.test(m)) return "Selleks on vaja juhi õigusi.";
     if (/CANNOT_DELETE_SELF/i.test(m)) return "Iseennast ei saa eemaldada.";
     if (/brigades_name_key|duplicate key.*brigades/i.test(m)) return "Sellise nimega meeskond on juba olemas.";
+    if (/not authorized/i.test(m)) return "Kutset ei saanud saata, sest e-kirjade saatmine pole veel seadistatud. Loo konto parooliga või seadista e-post (vaata juhendit).";
+    if (/email rate limit/i.test(m)) return "Liiga palju e-kirju lühikese aja jooksul. Proovi tunni aja pärast uuesti.";
     if (/rate limit|too many/i.test(m)) return "Liiga palju katseid. Oota mõni minut ja proovi uuesti.";
     if (/dates_in_order/i.test(m)) return "Lõppkuupäev ei saa olla enne alguskuupäeva.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Ühendus puudub. Kontrolli internetti ja proovi uuesti.";
@@ -236,11 +244,13 @@
 
   function renderLogin() {
     nav.hidden = true;
+    const linkMsg = LINK_ERROR ? `<div class="error">${/expired/.test(LINK_ERROR) ? "See link on aegunud või juba kasutatud." : "Linki ei saanud avada."} Palu juhilt uus kutse või logi sisse oma parooliga.</div>` : "";
     document.title = "Sisselogimine | A-Profiil tööportaal";
     const reset = state.loginTab === "reset";
     main.innerHTML = `
       <div class="login-wrap">
         <h1>${reset ? "Unustasid parooli?" : "Tere tulemast"}</h1>
+        ${linkMsg}
         ${reset ? `
           <p class="lead">Kõige kiirem on küsida juhilt uus parool. Juht saab selle sulle kohe määrata.</p>
           <p>Võid proovida ka e-posti teel. Sisesta oma e-posti aadress ja saadame lingi uue parooli valimiseks.</p>
@@ -301,7 +311,8 @@
     nav.hidden = true; updateUserBox();
     main.innerHTML = `
       <div class="login-wrap">
-        <h1>Vali uus parool</h1>
+        <h1>${state.welcome ? "Tere tulemast!" : "Vali uus parool"}</h1>
+        ${state.welcome ? '<p class="lead">Sind on kutsutud A-Profiili tööportaali. Vali endale parool. Sellega logid edaspidi sisse.</p>' : ""}
         <form id="np-form" novalidate>
           <div class="field"><label for="np">Uus parool</label>
             <input id="np" name="password" type="password" autocomplete="new-password" minlength="8" required>
@@ -317,7 +328,8 @@
       busy(f.querySelector("button"), async () => {
         const { error } = await sb.auth.updateUser({ password: d.password });
         if (error) return showError(f, error);
-        state.recovering = false; toast("Parool on muudetud."); location.hash = "#/"; updateUserBox(); route();
+        toast(state.welcome ? "Parool on salvestatud. Tere tulemast!" : "Parool on muudetud.");
+        state.recovering = false; state.welcome = false; location.hash = "#/"; updateUserBox(); route();
       });
     });
   }
@@ -1208,6 +1220,9 @@
   async function renderPeople() {
     await loadMe();
     const people = Object.values(state.people).sort(byName);
+    const { data: invRows } = await sb.from("invites").select("*").order("email");
+    const known = new Set(people.map((p) => (p.email || "").toLowerCase()));
+    const pending = (invRows || []).filter((i) => !known.has(i.email.toLowerCase()));
     const brigades = brigadeList();
     const link = location.origin + location.pathname;
     const count = (bid) => people.filter((p) => p.brigade_id === bid).length;
@@ -1217,9 +1232,11 @@
 
     main.innerHTML = `
       <h1>Töötajad</h1>
-      <p class="lead">Loo siin töötajale konto ja lisa ta meeskonda. Anna talle e-posti aadress ja parool, millega ta tööportaali sisse logib.</p>
+      <p class="lead">Loo siin töötajale konto ja lisa ta meeskonda. Saada talle kutse e-postiga, siis valib ta ise parooli. Või pane parool ise ja anna see talle edasi.</p>
 
-      ${cr ? `<div class="notice" id="created-msg" tabindex="-1">
+      ${cr && cr.invited ? `<div class="notice" id="created-msg" tabindex="-1">
+          Kutse on saadetud aadressile ${esc(cr.email)}. ${esc(cr.name)} saab e-kirja lingiga, valib endale parooli ja saab kohe sisse.</div>` : ""}
+      ${cr && !cr.invited ? `<div class="notice" id="created-msg" tabindex="-1">
           Konto on loodud. Anna töötajale ${esc(cr.name)} need andmed:<br>
           Aadress: ${esc(link)}<br>
           E-post: ${esc(cr.email)}<br>
@@ -1230,7 +1247,12 @@
         <div class="form-grid">
           <div class="field"><label for="n-name">Ees- ja perekonnanimi</label><input id="n-name" name="full_name" required></div>
           <div class="field"><label for="n-email">E-posti aadress</label><input id="n-email" name="email" type="email" autocomplete="off" required></div>
-          <div class="field"><label for="n-pass">Parool</label><input id="n-pass" name="password" type="text" autocomplete="off" minlength="8" required>
+          <div class="field"><label for="n-how">Kuidas ta parooli saab?</label>
+            <select id="n-how" name="how">
+              <option value="invite">Saadan kutse e-postiga, ta valib ise parooli</option>
+              <option value="password">Panen parooli ise</option>
+            </select></div>
+          <div class="field" id="n-pass-field" hidden><label for="n-pass">Parool</label><input id="n-pass" name="password" type="text" autocomplete="off" minlength="8">
             <span class="hint">Vähemalt 8 märki. Kui töötaja parooli unustab, saad allpool talle uue määrata.</span></div>
           <div class="field"><label for="n-brigade">Meeskond</label><select id="n-brigade" name="brigade_id">${brigadeOptions("")}</select>
             ${brigades.length ? "" : '<span class="hint">Meeskondi pole veel. Lisa need allpool.</span>'}</div>
@@ -1238,8 +1260,21 @@
             <select id="n-role" name="role"><option value="employee">Töötaja</option><option value="admin">Juht (näeb taotlusi, tööplaani ja töötajaid)</option></select></div>
         </div>
         <div class="form-msg" hidden></div>
-        <div class="actions"><button class="btn" type="submit">Loo konto</button></div>
+        <div class="actions"><button class="btn" type="submit" id="n-submit">Saada kutse</button></div>
       </form>
+
+      ${pending.length ? `<section>
+        <h2>Ootavad kutsed (${pending.length})</h2>
+        <p class="muted">Need inimesed on lisatud, aga pole veel parooli valinud. Nad saavad oma rolli ja meeskonna kohe, kui konto valmib.</p>
+        <ul class="invite-list">
+          ${pending.map((i) => `<li class="card">
+            <div><strong>${esc(i.full_name || i.email)}</strong><br><span class="muted">${esc(i.email)}, ${i.role === "admin" ? "Juht" : "Töötaja"}${i.brigade_id && brigadeName(i.brigade_id) ? ", " + esc(brigadeName(i.brigade_id)) : ""}</span></div>
+            <div class="row-actions">
+              <button class="btn btn-small" data-resend="${esc(i.email)}">Saada kutse</button>
+              <button class="btn btn-secondary btn-small" data-uninvite="${esc(i.email)}">Eemalda</button>
+            </div></li>`).join("")}
+        </ul>
+      </section>` : ""}
 
       <section>
         <h2>Töötajad (${people.length})</h2>
@@ -1288,19 +1323,44 @@
     if (cr) { const m = document.getElementById("created-msg"); m.scrollIntoView({ block: "start" }); m.focus(); }
 
     const nf = main.querySelector("#new-form");
+    const how = nf.querySelector("#n-how"), passField = nf.querySelector("#n-pass-field");
+    const syncHow = () => {
+      const byPw = how.value === "password";
+      passField.hidden = !byPw; nf.querySelector("#n-pass").required = byPw;
+      nf.querySelector("#n-submit").textContent = byPw ? "Loo konto" : "Saada kutse";
+    };
+    how.addEventListener("change", syncHow); syncHow();
     nf.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(nf);
       d.email = (d.email || "").toLowerCase();
+      const invite = d.how !== "password"; delete d.how;
       if (!d.full_name || !/^\S+@\S+\.\S+$/.test(d.email)) return showError(nf, { message: "BAD_INPUT" });
-      if (!d.password || d.password.length < 8) return showError(nf, { message: "SHORT_PASSWORD" });
+      if (!invite && (!d.password || d.password.length < 8)) return showError(nf, { message: "SHORT_PASSWORD" });
       if (people.some((p) => p.email === d.email)) return showError(nf, { message: "already exists" });
+      if (invite) delete d.password;
       busy(nf.querySelector("button[type=submit]"), async () => {
-        try { await employeesFn({ action: "create", ...d }); }
+        try { await employeesFn({ action: invite ? "invite" : "create", ...d }); }
         catch (err) { return showError(nf, err); }
-        state.created = { name: d.full_name, email: d.email };
+        state.created = { name: d.full_name, email: d.email, invited: invite };
         await renderPeople();
       });
     });
+
+    main.querySelectorAll("[data-resend]").forEach((b) => b.addEventListener("click", () => {
+      const i = pending.find((x) => x.email === b.dataset.resend);
+      busy(b, async () => {
+        try { await employeesFn({ action: "invite", email: i.email, full_name: i.full_name || i.email, role: i.role, brigade_id: i.brigade_id || "" }); }
+        catch (err) { return toast(friendlyError(err)); }
+        state.created = { name: i.full_name || i.email, email: i.email, invited: true };
+        renderPeople();
+      });
+    }));
+    main.querySelectorAll("[data-uninvite]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm(`Kas eemaldada kutse aadressile ${b.dataset.uninvite}?`)) return;
+      const { error } = await sb.from("invites").delete().eq("email", b.dataset.uninvite);
+      if (error) return toast(friendlyError(error));
+      toast("Kutse on eemaldatud."); state.created = null; renderPeople();
+    }));
 
     main.querySelectorAll("[data-brigade]").forEach((s) => s.addEventListener("change", async () => {
       const { error } = await sb.from("profiles").update({ brigade_id: s.value || null }).eq("id", s.dataset.brigade);
