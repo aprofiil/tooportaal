@@ -10,9 +10,13 @@
     session: null,
     me: null,          // own profile
     people: {},        // id -> profile
+    brigades: {},      // id -> brigade
     recovering: false, // password reset in progress
-    plan: { mine: false, past: false, editing: null, adding: false },
+    plan: { brigade: "", past: false, editing: null, adding: false },
+    cal: null,         // { y, m, view: "brigade" | "all", brigade: "", selected: null }
     loginTab: "login",
+    created: null,     // last created account, shown once to the manager
+    pwFor: null,       // employee whose password form is open
   };
 
   /* ---------- helpers ---------- */
@@ -23,6 +27,7 @@
 
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const todayStr = () => new Date().toLocaleDateString("sv-SE");
+  const ymd = (d) => d.toLocaleDateString("sv-SE");
   const parseDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const fmtLong = (s) => cap(parseDate(s).toLocaleDateString("et-EE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
   const fmtShort = (s) => parseDate(s).toLocaleDateString("et-EE", { day: "numeric", month: "numeric", year: "numeric" });
@@ -30,6 +35,9 @@
   const fmtStamp = (ts) => new Date(ts).toLocaleString("et-EE", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const isAdmin = () => state.me && state.me.role === "admin";
   const personName = (id) => { const p = state.people[id]; return p ? (p.full_name || p.email) : "Eemaldatud kasutaja"; };
+  const brigadeName = (id) => (id && state.brigades[id] ? state.brigades[id].name : "");
+  const byName = (a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email, "et");
+  const brigadeList = () => Object.values(state.brigades).sort((a, b) => a.name.localeCompare(b.name, "et"));
 
   function dayCounts(start, end) {
     let all = 0, work = 0;
@@ -53,12 +61,15 @@
   }
 
   function friendlyError(err) {
-    const m = (err && (err.message || err.error_description || String(err))) || "";
+    const m = (err && (err.message || err.error_description || err.error || String(err))) || "";
     if (/Invalid login credentials/i.test(m)) return "Vale e-posti aadress või parool.";
-    if (/Email not confirmed/i.test(m)) return "Konto pole veel kinnitatud. Vaata oma e-posti ja vajuta kinnituslingile.";
-    if (/Database error saving new user|NOT_INVITED/i.test(m)) return "Selle e-posti aadressiga ei saa kontot luua. Palu juhil sind enne tööportaali lisada.";
-    if (/already registered|already been registered/i.test(m)) return "Selle e-posti aadressiga on konto juba olemas. Logi sisse.";
-    if (/Password should be at least/i.test(m)) return "Parool peab olema vähemalt 8 märki pikk.";
+    if (/Email not confirmed/i.test(m)) return "Konto pole veel kinnitatud. Palu juhil kontot kontrollida.";
+    if (/already registered|already been registered|already exists/i.test(m)) return "Selle e-posti aadressiga konto on juba olemas.";
+    if (/SHORT_PASSWORD|Password should be at least/i.test(m)) return "Parool peab olema vähemalt 8 märki pikk.";
+    if (/BAD_INPUT/i.test(m)) return "Sisesta nimi ja korrektne e-posti aadress.";
+    if (/NOT_ADMIN/i.test(m)) return "Selleks on vaja juhi õigusi.";
+    if (/CANNOT_DELETE_SELF/i.test(m)) return "Iseennast ei saa eemaldada.";
+    if (/brigades_name_key|duplicate key.*brigades/i.test(m)) return "Sellise nimega brigaad on juba olemas.";
     if (/rate limit|too many/i.test(m)) return "Liiga palju katseid. Oota mõni minut ja proovi uuesti.";
     if (/dates_in_order/i.test(m)) return "Lõppkuupäev ei saa olla enne alguskuupäeva.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Ühendus puudub. Kontrolli internetti ja proovi uuesti.";
@@ -80,22 +91,38 @@
     else toast(friendlyError(err));
   }
 
+  // Calls the manager-only server function for employee accounts.
+  async function employeesFn(body) {
+    const { data, error } = await sb.functions.invoke("employees", { body });
+    if (error) {
+      let detail = error;
+      try { const j = await error.context.json(); if (j && j.error) detail = { message: j.error }; } catch (e) { /* keep original */ }
+      throw detail;
+    }
+    return data;
+  }
+
   /* ---------- routing ---------- */
 
-  // Managers: requests and calendar first. Employees: work plan, calendar, team.
+  // Managers: requests, calendar, work plan, employees.
+  // Employees: calendar, own time off, colleague names.
   const ROUTES = {
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
     "kalender": { title: "Kalender", render: renderCalendar },
-    "plaan": { title: "Tööplaan", render: renderPlan },
-    "tootajad": { title: "Töötajad", render: () => (isAdmin() ? renderPeople() : renderTeam()) },
+    "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
+    "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
     "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
+    "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
+  const NAV_ADMIN = ["taotlused", "kalender", "plaan", "tootajad", "puhkus"];
+  const NAV_EMPLOYEE = ["kalender", "puhkus", "kolleegid"];
 
-  const homeRoute = () => (isAdmin() ? "taotlused" : "plaan");
+  const homeRoute = () => (isAdmin() ? "taotlused" : "kalender");
+  const allowed = (r) => (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).includes(r);
 
   function currentRoute() {
     const r = location.hash.replace(/^#\/?/, "").split("?")[0];
-    return ROUTES[r] ? r : homeRoute();
+    return ROUTES[r] && allowed(r) ? r : homeRoute();
   }
 
   async function renderNav() {
@@ -106,10 +133,8 @@
       pending = count || 0;
     }
     const r = currentRoute();
-    const order = isAdmin() ? ["taotlused", "kalender", "plaan", "tootajad", "puhkus"] : ["plaan", "kalender", "tootajad", "puhkus"];
-    const items = order.map((k) => [k, ROUTES[k]]);
-    nav.innerHTML = "<ul>" + items.map(([k, v]) =>
-      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}>${esc(v.title)}${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
+    nav.innerHTML = "<ul>" + (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).map((k) =>
+      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}>${esc(ROUTES[k].title)}${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
     ).join("") + "</ul>";
     nav.hidden = false;
   }
@@ -119,32 +144,45 @@
     if (!state.session) return renderLogin();
     if (!state.me) return renderNoAccess();
     const r = currentRoute();
-    if (ROUTES[r].admin && !isAdmin()) { location.hash = "#/"; return; }
     document.title = ROUTES[r].title + " | A-Profiil tööportaal";
     renderNav();
     try { await ROUTES[r].render(); }
     catch (e) { main.innerHTML = `<div class="error">${esc(friendlyError(e))}</div>`; }
   }
 
-  window.addEventListener("hashchange", () => { state.plan.editing = null; state.plan.adding = false; route().then(() => main.focus()); });
+  window.addEventListener("hashchange", () => {
+    state.plan.editing = null; state.plan.adding = false; state.created = null; state.pwFor = null;
+    route().then(() => main.focus());
+  });
 
   /* ---------- auth ---------- */
 
   async function loadMe() {
-    state.me = null; state.people = {};
-    if (!state.session) return;
-    const { data, error } = await sb.from("profiles").select("*").order("full_name");
-    if (error) throw error;
-    data.forEach((p) => { state.people[p.id] = p; });
-    state.me = state.people[state.session.user.id] || null;
+    if (!state.session) { state.me = null; state.people = {}; state.brigades = {}; return; }
+    const [p, b] = await Promise.all([
+      sb.from("profiles").select("*"),
+      sb.from("brigades").select("*"),
+    ]);
+    if (p.error) throw p.error;
+    if (b.error) throw b.error;
+    // Swap in the new data in one step so other code never sees an empty state.
+    const people = {}, brigades = {};
+    p.data.forEach((x) => { people[x.id] = x; });
+    b.data.forEach((x) => { brigades[x.id] = x; });
+    state.people = people; state.brigades = brigades;
+    state.me = people[state.session.user.id] || null;
   }
 
   function updateUserBox() {
     const box = document.getElementById("user-box");
     if (state.session && !state.recovering) {
-      document.getElementById("user-name").textContent = state.me
-        ? (state.me.full_name || state.me.email) + (isAdmin() ? " (juht)" : "")
-        : state.session.user.email;
+      let label = state.session.user.email;
+      if (state.me) {
+        label = state.me.full_name || state.me.email;
+        if (isAdmin()) label += " (juht)";
+        else if (brigadeName(state.me.brigade_id)) label += ", " + brigadeName(state.me.brigade_id);
+      }
+      document.getElementById("user-name").textContent = label;
       box.hidden = false;
     } else box.hidden = true;
   }
@@ -159,7 +197,10 @@
       if (event === "PASSWORD_RECOVERY") state.recovering = true;
       const changedUser = (session && session.user.id) !== (state.session && state.session.user.id);
       state.session = session;
-      if (event === "SIGNED_OUT") { state.me = null; state.recovering = false; state.loginTab = "login"; state.cal = null; if (location.hash) history.replaceState(null, "", location.pathname); }
+      if (event === "SIGNED_OUT") {
+        state.me = null; state.people = {}; state.brigades = {}; state.recovering = false; state.loginTab = "login"; state.cal = null;
+        if (location.hash) history.replaceState(null, "", location.pathname);
+      }
       if (changedUser || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
         try { await loadMe(); } catch (e) { main.innerHTML = `<div class="error">${esc(friendlyError(e))}</div>`; return; }
         updateUserBox();
@@ -171,16 +212,23 @@
   function renderLogin() {
     nav.hidden = true;
     document.title = "Sisselogimine | A-Profiil tööportaal";
-    const tab = state.loginTab;
+    const reset = state.loginTab === "reset";
     main.innerHTML = `
       <div class="login-wrap">
-        <h1>Tere tulemast</h1>
-        <p class="lead">A-Profiili tööportaal: tööplaan ja puhkuste taotlemine.</p>
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" data-tab="login" aria-selected="${tab === "login"}">Logi sisse</button>
-          <button type="button" role="tab" data-tab="signup" aria-selected="${tab === "signup"}">Loo konto</button>
-        </div>
-        ${tab === "login" ? `
+        <h1>${reset ? "Unustasid parooli?" : "Tere tulemast"}</h1>
+        ${reset ? `
+          <p class="lead">Kõige kiirem on küsida juhilt uus parool. Juht saab selle sulle kohe määrata.</p>
+          <p>Võid proovida ka e-posti teel. Sisesta oma e-posti aadress ja saadame lingi uue parooli valimiseks.</p>
+          <form id="reset-form" novalidate>
+            <div class="field"><label for="r-email">E-posti aadress</label>
+              <input id="r-email" name="email" type="email" autocomplete="email" required></div>
+            <div class="form-msg" hidden></div>
+            <div class="actions">
+              <button class="btn" type="submit">Saada link</button>
+              <button class="plain-link" type="button" id="back-login">Tagasi sisselogimise juurde</button>
+            </div>
+          </form>` : `
+          <p class="lead">A-Profiili tööportaal. Logi sisse e-posti aadressi ja parooliga, mille said juhilt.</p>
           <form id="login-form" novalidate>
             <div class="field"><label for="l-email">E-posti aadress</label>
               <input id="l-email" name="email" type="email" autocomplete="email" required></div>
@@ -191,34 +239,14 @@
               <button class="btn" type="submit">Logi sisse</button>
               <button class="plain-link" type="button" id="forgot">Unustasid parooli?</button>
             </div>
-          </form>` : tab === "signup" ? `
-          <p>Konto saab luua ainult selle e-posti aadressiga, mille juht on tööportaali lisanud.</p>
-          <form id="signup-form" novalidate>
-            <div class="field"><label for="s-name">Ees- ja perekonnanimi</label>
-              <input id="s-name" name="full_name" autocomplete="name" required></div>
-            <div class="field"><label for="s-email">E-posti aadress</label>
-              <input id="s-email" name="email" type="email" autocomplete="email" required></div>
-            <div class="field"><label for="s-pass">Vali parool</label>
-              <input id="s-pass" name="password" type="password" autocomplete="new-password" minlength="8" required>
-              <span class="hint">Vähemalt 8 märki.</span></div>
-            <div class="form-msg" hidden></div>
-            <div class="actions"><button class="btn" type="submit">Loo konto</button></div>
-          </form>` : `
-          <p>Sisesta oma e-posti aadress. Saadame sulle lingi, millega saad uue parooli valida.</p>
-          <form id="reset-form" novalidate>
-            <div class="field"><label for="r-email">E-posti aadress</label>
-              <input id="r-email" name="email" type="email" autocomplete="email" required></div>
-            <div class="form-msg" hidden></div>
-            <div class="actions">
-              <button class="btn" type="submit">Saada link</button>
-              <button class="plain-link" type="button" data-tab="login">Tagasi sisselogimise juurde</button>
-            </div>
-          </form>`}
+          </form>
+          <p class="hint-block">Kontot pole? Konto loob sulle juht.</p>`}
       </div>`;
 
-    main.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { state.loginTab = b.dataset.tab; renderLogin(); }));
     const forgot = main.querySelector("#forgot");
     if (forgot) forgot.addEventListener("click", () => { state.loginTab = "reset"; renderLogin(); });
+    const back = main.querySelector("#back-login");
+    if (back) back.addEventListener("click", () => { state.loginTab = "login"; renderLogin(); });
 
     const lf = main.querySelector("#login-form");
     if (lf) lf.addEventListener("submit", (e) => {
@@ -227,24 +255,6 @@
       busy(lf.querySelector("button[type=submit]"), async () => {
         const { error } = await sb.auth.signInWithPassword({ email: d.email, password: d.password });
         if (error) showError(lf, error);
-      });
-    });
-
-    const sf = main.querySelector("#signup-form");
-    if (sf) sf.addEventListener("submit", (e) => {
-      e.preventDefault(); const d = formData(sf);
-      if (!d.full_name || !d.email || !d.password) return showError(sf, { message: "Täida kõik väljad." });
-      if (d.password.length < 8) return showError(sf, { message: "Password should be at least 8" });
-      busy(sf.querySelector("button[type=submit]"), async () => {
-        const { data, error } = await sb.auth.signUp({
-          email: d.email, password: d.password,
-          options: { data: { full_name: d.full_name }, emailRedirectTo: location.origin + location.pathname },
-        });
-        if (error) return showError(sf, error);
-        if (!data.session) {
-          main.querySelector(".login-wrap").innerHTML = `<h1>Peaaegu valmis</h1>
-            <div class="notice">Saatsime aadressile ${esc(d.email)} kinnituskirja. Ava kiri ja vajuta lingile. Seejärel saad sisse logida.</div>`;
-        }
       });
     });
 
@@ -257,7 +267,7 @@
         if (error) return showError(rf, error);
         const m = rf.querySelector(".form-msg");
         m.className = "form-msg notice"; m.hidden = false;
-        m.textContent = "Kui see aadress on tööportaalis olemas, saabub sinna mõne minuti jooksul kiri.";
+        m.textContent = "Kui see aadress on tööportaalis olemas, saabub sinna mõne minuti jooksul kiri. Kui kirja ei tule, küsi juhilt uus parool.";
       });
     });
   }
@@ -278,7 +288,7 @@
     const f = main.querySelector("#np-form");
     f.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(f);
-      if (!d.password || d.password.length < 8) return showError(f, { message: "Password should be at least 8" });
+      if (!d.password || d.password.length < 8) return showError(f, { message: "SHORT_PASSWORD" });
       busy(f.querySelector("button"), async () => {
         const { error } = await sb.auth.updateUser({ password: d.password });
         if (error) return showError(f, error);
@@ -290,17 +300,18 @@
   function renderNoAccess() {
     nav.hidden = true;
     main.innerHTML = `<h1>Ligipääs puudub</h1>
-      <p class="lead">Sinu konto pole tööportaaliga seotud. Palu juhil sind uuesti lisada.</p>`;
+      <p class="lead">Sinu konto pole tööportaaliga seotud. Palu juhil sulle uus konto luua.</p>`;
   }
 
-  /* ---------- work plan ---------- */
+  /* ---------- work plan (managers) ---------- */
 
   async function renderPlan() {
     const p = state.plan;
     let q = sb.from("work_items").select("*, work_comments(*)").order("work_date").order("start_time", { nullsFirst: true });
     if (!p.past) q = q.gte("work_date", todayStr());
     else q = q.gte("work_date", new Date(Date.now() - 1000 * 60 * 60 * 24 * 90).toLocaleDateString("sv-SE"));
-    if (p.mine) q = q.eq("assigned_to", state.me.id);
+    if (p.brigade === "none") q = q.is("brigade_id", null);
+    else if (p.brigade) q = q.eq("brigade_id", p.brigade);
     const { data: items, error } = await q;
     if (error) throw error;
 
@@ -312,18 +323,20 @@
     main.innerHTML = `
       <div class="page-head">
         <h1>Tööplaan</h1>
-        ${isAdmin() && !p.adding ? `<button class="btn" data-act="add">Lisa uus töö</button>` : ""}
+        ${!p.adding ? `<button class="btn" data-act="add">Lisa uus töö</button>` : ""}
       </div>
-      <p class="lead">${isAdmin() ? "Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Töötajad näevad plaani ja saavad kommentaare lisada." : "Siin on meeskonna tööd. Igale tööle saad lisada kommentaari."}</p>
+      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali brigaad, siis näeb töö ka brigaadi kalendris.</p>
       ${p.adding ? workForm(null) : ""}
       <div class="toolbar">
-        <div class="seg" role="group" aria-label="Kelle tööd">
-          <button type="button" data-act="mine" data-v="0" aria-pressed="${!p.mine}">Kõik tööd</button>
-          <button type="button" data-act="mine" data-v="1" aria-pressed="${p.mine}">Minu tööd</button>
-        </div>
+        <div class="field inline-field"><label for="plan-brigade">Näita</label>
+          <select id="plan-brigade" data-act="brigade">
+            <option value="">Kõik brigaadid</option>
+            ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${p.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+            <option value="none" ${p.brigade === "none" ? "selected" : ""}>Brigaadita tööd</option>
+          </select></div>
         <label class="checkbox"><input type="checkbox" data-act="past" ${p.past ? "checked" : ""}> Näita ka möödunud töid (90 päeva)</label>
       </div>
-      ${items.length === 0 ? `<div class="empty">${p.mine ? "Sulle pole praegu ühtegi tööd määratud." : "Tööplaanis pole praegu ühtegi tööd."}</div>` : ""}
+      ${items.length === 0 ? `<div class="empty">Tööplaanis pole praegu ühtegi tööd.</div>` : ""}
       ${Object.keys(groups).map((date) => `
         <div class="day-head">
           <h2>${esc(fmtLong(date))}</h2>
@@ -334,34 +347,39 @@
     bindPlan();
   }
 
-  function workCard(it) {
-    const time = it.start_time ? (fmtTime(it.start_time) + (it.end_time ? " - " + fmtTime(it.end_time) : "")) : "Kellaaeg määramata";
+  function workInfoRows(it) {
     const rows = [];
+    rows.push(["Brigaad", it.brigade_id ? esc(brigadeName(it.brigade_id)) : "Määramata"]);
+    if (it.assigned_to) rows.push(["Vastutaja", esc(personName(it.assigned_to))]);
     if (it.client_name) rows.push(["Klient", esc(it.client_name)]);
     if (it.client_phone) rows.push(["Telefon", `<a href="tel:${esc(it.client_phone.replace(/\s/g, ""))}">${esc(it.client_phone)}</a>`]);
     if (it.client_email) rows.push(["E-post", `<a href="mailto:${esc(it.client_email)}">${esc(it.client_email)}</a>`]);
     if (it.address) rows.push(["Aadress", `${esc(it.address)} <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.address)}" target="_blank" rel="noopener">(kaart)</a>`]);
-    rows.push(["Tegija", it.assigned_to ? esc(personName(it.assigned_to)) : "Määramata"]);
+    return `<dl class="info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  }
+  const workTime = (it) => it.start_time ? (fmtTime(it.start_time) + (it.end_time ? " - " + fmtTime(it.end_time) : "")) : "Kellaaeg määramata";
+
+  function workCard(it) {
     const comments = (it.work_comments || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
     return `
       <article class="card" id="w-${esc(it.id)}">
         <div class="work-top">
           <div>
-            <div class="work-time">${esc(time)}</div>
+            <div class="work-time">${esc(workTime(it))}</div>
             <div class="work-title">${esc(it.title)}</div>
           </div>
-          ${isAdmin() ? `<div class="actions" style="margin-top:0">
+          <div class="actions" style="margin-top:0">
             <button class="btn btn-secondary btn-small" data-act="edit" data-id="${esc(it.id)}">Muuda</button>
-            <button class="btn btn-secondary btn-small" data-act="del" data-id="${esc(it.id)}">Kustuta</button></div>` : ""}
+            <button class="btn btn-secondary btn-small" data-act="del" data-id="${esc(it.id)}">Kustuta</button></div>
         </div>
-        <dl class="info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+        ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
         <div class="comments">
           <h3>Kommentaarid (${comments.length})</h3>
           ${comments.map((c) => `
             <div class="comment">
               <div class="comment-meta"><strong>${esc(personName(c.author_id))}</strong><span>${esc(fmtStamp(c.created_at))}</span>
-                ${c.author_id === state.me.id || isAdmin() ? `<button class="plain-link" data-act="delc" data-id="${esc(c.id)}">Kustuta</button>` : ""}</div>
+                <button class="plain-link" data-act="delc" data-id="${esc(c.id)}">Kustuta</button></div>
               <div class="comment-body">${esc(c.body)}</div>
             </div>`).join("")}
           <form class="comment-form" data-item="${esc(it.id)}">
@@ -374,8 +392,8 @@
   }
 
   function workForm(it) {
-    const v = it || { work_date: todayStr(), start_time: "", end_time: "", title: "", client_name: "", client_phone: "", client_email: "", address: "", details: "", assigned_to: "" };
-    const people = Object.values(state.people).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email, "et"));
+    const v = it || { work_date: todayStr(), start_time: "", end_time: "", title: "", client_name: "", client_phone: "", client_email: "", address: "", details: "", assigned_to: "", brigade_id: state.plan.brigade && state.plan.brigade !== "none" ? state.plan.brigade : "" };
+    const people = Object.values(state.people).sort(byName);
     return `
       <form class="panel" id="work-form" data-id="${it ? esc(it.id) : ""}" novalidate>
         <h2>${it ? "Muuda tööd" : "Uus töö"}</h2>
@@ -388,7 +406,11 @@
             <input id="wf-start" name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
           <div class="field"><label for="wf-end">Lõpp</label>
             <input id="wf-end" name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
-          <div class="field"><label for="wf-who">Tegija</label>
+          <div class="field"><label for="wf-brigade">Brigaad</label>
+            <select id="wf-brigade" name="brigade_id"><option value="">Määramata</option>
+              ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${b.id === v.brigade_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+            </select></div>
+          <div class="field"><label for="wf-who">Vastutaja</label>
             <select id="wf-who" name="assigned_to"><option value="">Määramata</option>
               ${people.map((p) => `<option value="${esc(p.id)}" ${p.id === v.assigned_to ? "selected" : ""}>${esc(p.full_name || p.email)}</option>`).join("")}
             </select></div>
@@ -415,10 +437,10 @@
     main.querySelectorAll("[data-act]").forEach((el) => {
       const act = el.dataset.act;
       if (act === "past") return el.addEventListener("change", () => { state.plan.past = el.checked; renderPlan(); });
+      if (act === "brigade") return el.addEventListener("change", () => { state.plan.brigade = el.value; renderPlan(); });
       el.addEventListener("click", async () => {
         if (act === "add") { state.plan.adding = true; state.plan.editing = null; await renderPlan(); main.querySelector("#wf-title").focus(); }
         if (act === "cancel") { state.plan.adding = false; state.plan.editing = null; renderPlan(); }
-        if (act === "mine") { state.plan.mine = el.dataset.v === "1"; renderPlan(); }
         if (act === "edit") { state.plan.editing = el.dataset.id; state.plan.adding = false; await renderPlan(); main.querySelector("#wf-title").focus(); }
         if (act === "del") {
           if (!confirm("Kas kustutada see töö koos kommentaaridega? Seda ei saa tagasi võtta.")) return;
@@ -441,7 +463,8 @@
       if (!d.title) return showError(wf, { message: "Sisesta töö nimetus." }), wf.querySelector("#wf-title").focus();
       if (!d.work_date) return showError(wf, { message: "Vali kuupäev." });
       if (d.start_time && d.end_time && d.end_time < d.start_time) return showError(wf, { message: "Lõpuaeg ei saa olla enne algusaega." });
-      d.start_time = d.start_time || null; d.end_time = d.end_time || null; d.assigned_to = d.assigned_to || null;
+      d.start_time = d.start_time || null; d.end_time = d.end_time || null;
+      d.assigned_to = d.assigned_to || null; d.brigade_id = d.brigade_id || null;
       busy(wf.querySelector("button[type=submit]"), async () => {
         const id = wf.dataset.id;
         const { error } = id ? await sb.from("work_items").update(d).eq("id", id) : await sb.from("work_items").insert(d);
@@ -465,7 +488,7 @@
     }));
   }
 
-  /* ---------- my time off ---------- */
+  /* ---------- my time off (everyone) ---------- */
 
   async function renderMyTimeOff() {
     const { data: reqs, error } = await sb.from("time_off_requests").select("*").eq("user_id", state.me.id).order("start_date", { ascending: false });
@@ -529,7 +552,7 @@
     }));
   }
 
-  /* ---------- requests (admin) ---------- */
+  /* ---------- requests (managers) ---------- */
 
   async function renderRequests() {
     const today = todayStr();
@@ -541,6 +564,7 @@
     for (const r of [pend, upcoming, done]) if (r.error) throw r.error;
 
     const period = (r) => esc(fmtShort(r.start_date)) + (r.end_date !== r.start_date ? " kuni " + esc(fmtShort(r.end_date)) : "");
+    const who = (id) => esc(personName(id)) + (state.people[id] && brigadeName(state.people[id].brigade_id) ? `<span class="muted">, ${esc(brigadeName(state.people[id].brigade_id))}</span>` : "");
     main.innerHTML = `
       <h1>Taotlused</h1>
       <p class="lead">Kinnita või lükka tagasi töötajate puhkusetaotlused. Töötaja näeb otsust ja sinu kommentaari kohe.</p>
@@ -550,7 +574,7 @@
           <article class="card" data-req="${esc(r.id)}">
             <div class="req-top">
               <div>
-                <h3 style="margin:0">${esc(personName(r.user_id))}</h3>
+                <h3 style="margin:0">${who(r.user_id)}</h3>
                 <div class="req-period">${period(r)}</div>
                 <div>${esc(KINDS[r.kind])}, <span class="req-days">${esc(daysText(r.start_date, r.end_date))}</span></div>
               </div>
@@ -570,7 +594,7 @@
         ${upcoming.data.length === 0 ? '<div class="empty">Kinnitatud puhkusi lähiajal pole.</div>' : `
           <div class="table-wrap"><table>
             <thead><tr><th>Töötaja</th><th>Periood</th><th>Liik</th><th>Päevi</th></tr></thead>
-            <tbody>${upcoming.data.map((r) => `<tr><td><strong>${esc(personName(r.user_id))}</strong></td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${dayCounts(r.start_date, r.end_date).work} tööpäeva</td></tr>`).join("")}</tbody>
+            <tbody>${upcoming.data.map((r) => `<tr><td><strong>${who(r.user_id)}</strong></td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${dayCounts(r.start_date, r.end_date).work} tööpäeva</td></tr>`).join("")}</tbody>
           </table></div>`}
       </section>
       <section>
@@ -578,7 +602,7 @@
         ${done.data.length === 0 ? '<div class="empty">Otsuseid veel pole.</div>' : `
           <div class="table-wrap"><table>
             <thead><tr><th>Töötaja</th><th>Periood</th><th>Liik</th><th>Otsus</th><th></th></tr></thead>
-            <tbody>${done.data.map((r) => `<tr><td>${esc(personName(r.user_id))}</td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${statusBadge(r.status)}</td>
+            <tbody>${done.data.map((r) => `<tr><td>${who(r.user_id)}</td><td>${period(r)}</td><td>${esc(KINDS[r.kind])}</td><td>${statusBadge(r.status)}</td>
               <td><button class="plain-link" data-undo="${esc(r.id)}">Muuda ootel olekusse</button></td></tr>`).join("")}</tbody>
           </table></div>`}
       </section>`;
@@ -604,16 +628,21 @@
 
   const MONTHS = ["jaanuar", "veebruar", "märts", "aprill", "mai", "juuni", "juuli", "august", "september", "oktoober", "november", "detsember"];
   const WEEKDAYS = ["Esmaspäev", "Teisipäev", "Kolmapäev", "Neljapäev", "Reede", "Laupäev", "Pühapäev"];
-  const ymd = (d) => d.toLocaleDateString("sv-SE");
 
   async function renderCalendar() {
-    if (!state.cal) { const n = new Date(); state.cal = { y: n.getFullYear(), m: n.getMonth() }; }
-    const { y, m } = state.cal;
-    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+    const myBrigade = state.me.brigade_id && state.brigades[state.me.brigade_id] ? state.me.brigade_id : null;
+    if (!state.cal) {
+      const n = new Date();
+      state.cal = { y: n.getFullYear(), m: n.getMonth(), view: !isAdmin() && myBrigade ? "brigade" : "all", brigade: "", selected: null };
+    }
+    const c = state.cal;
+    // Which brigade is shown: employees see their own or everything; managers pick any.
+    const showBrigade = isAdmin() ? c.brigade : (c.view === "brigade" ? myBrigade : "");
+    const first = new Date(c.y, c.m, 1), last = new Date(c.y, c.m + 1, 0);
     const from = ymd(first), to = ymd(last);
 
-    const workQ = sb.from("work_items").select("id, work_date, start_time, end_time, title, client_name, assigned_to")
-      .gte("work_date", from).lte("work_date", to).order("start_time", { nullsFirst: true });
+    let workQ = sb.from("work_items").select("*").gte("work_date", from).lte("work_date", to).order("start_time", { nullsFirst: true });
+    if (showBrigade) workQ = workQ.eq("brigade_id", showBrigade);
     // Managers see type and pending requests; employees only see who is away.
     const awayQ = isAdmin()
       ? sb.from("time_off_requests").select("id, user_id, start_date, end_date, kind, status").in("status", ["approved", "pending"]).lte("start_date", to).gte("end_date", from)
@@ -622,9 +651,13 @@
     if (work.error) throw work.error;
     if (away.error) throw away.error;
 
+    const awayRows = away.data.filter((a) => !showBrigade || (state.people[a.user_id] && state.people[a.user_id].brigade_id === showBrigade));
+    const workById = {};
+    work.data.forEach((w) => { workById[w.id] = w; });
+
     const byDay = {};
     const add = (day, entry) => { (byDay[day] = byDay[day] || []).push(entry); };
-    away.data.forEach((a) => {
+    awayRows.forEach((a) => {
       const d = parseDate(a.start_date < from ? from : a.start_date), end = parseDate(a.end_date > to ? to : a.end_date);
       for (; d <= end; d.setDate(d.getDate() + 1)) {
         const wd = d.getDay(); if (wd === 0 || wd === 6) continue;
@@ -638,18 +671,18 @@
     const cells = [];
     for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell cal-blank" aria-hidden="true"></div>');
     for (let day = 1; day <= last.getDate(); day++) {
-      const ds = ymd(new Date(y, m, day));
-      const wd = (new Date(y, m, day).getDay() + 6) % 7;
+      const ds = ymd(new Date(c.y, c.m, day));
+      const wd = (new Date(c.y, c.m, day).getDay() + 6) % 7;
       const list = (byDay[ds] || []).sort((a, b) => (a.type === "work") - (b.type === "work"));
       cells.push(`
         <div class="cal-cell${ds === today ? " cal-today" : ""}${wd >= 5 ? " cal-weekend" : ""}${list.length ? "" : " cal-empty"}">
-          <div class="cal-day"><span class="cal-num">${day}</span><span class="cal-full">${esc(WEEKDAYS[wd])}, ${day}. ${MONTHS[m]}</span>${ds === today ? '<span class="day-tag">Täna</span>' : ""}</div>
+          <div class="cal-day"><span class="cal-num">${day}</span><span class="cal-full">${esc(WEEKDAYS[wd])}, ${day}. ${MONTHS[c.m]}</span>${ds === today ? '<span class="day-tag">Täna</span>' : ""}</div>
           ${list.map((e) => {
             if (e.type === "work") {
               const w = e.w;
-              const who = w.assigned_to ? personName(w.assigned_to) : "tegija määramata";
-              return `<a class="cal-item cal-work" href="#/plaan" title="${esc(w.title)}${w.client_name ? ", " + esc(w.client_name) : ""}">
-                ${w.start_time ? `<strong>${esc(fmtTime(w.start_time))}</strong> ` : ""}${esc(w.title)}<span class="cal-who">${esc(who)}</span></a>`;
+              const sub = !showBrigade && w.brigade_id ? brigadeName(w.brigade_id) : (w.client_name || "");
+              return `<button type="button" class="cal-item cal-work${c.selected === w.id ? " is-selected" : ""}" data-work="${esc(w.id)}">
+                ${w.start_time ? `<strong>${esc(fmtTime(w.start_time))}</strong> ` : ""}${esc(w.title)}${sub ? `<span class="cal-who">${esc(sub)}</span>` : ""}</button>`;
             }
             const name = personName(e.a.user_id);
             if (e.type === "pending") return `<a class="cal-item cal-pending" href="#/taotlused">${esc(name)}<span class="cal-who">Ootel: ${esc(KINDS[e.a.kind])}</span></a>`;
@@ -658,135 +691,257 @@
         </div>`);
     }
 
+    const sel = c.selected && workById[c.selected];
+    const viewName = showBrigade ? brigadeName(showBrigade) : "Üldkalender";
+
     main.innerHTML = `
-      <div class="page-head">
-        <h1>Kalender</h1>
-      </div>
-      <p class="lead">Tööd ja puhkused ühes vaates. ${isAdmin() ? "Kollased on ootel taotlused, vajuta neile otsustamiseks." : "Näed, kes on eemal, ja millised tööd on plaanis."}</p>
+      <h1>Kalender</h1>
+      ${isAdmin() ? `
+        <div class="toolbar">
+          <div class="field inline-field"><label for="cal-brigade">Näita</label>
+            <select id="cal-brigade">
+              <option value="">Üldkalender (kõik brigaadid)</option>
+              ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${c.brigade === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+            </select></div>
+        </div>` : myBrigade ? `
+        <div class="seg cal-views" role="group" aria-label="Kalendri vaade">
+          <button type="button" data-view="brigade" aria-pressed="${c.view === "brigade"}">Minu brigaad: ${esc(brigadeName(myBrigade))}</button>
+          <button type="button" data-view="all" aria-pressed="${c.view !== "brigade"}">Üldkalender</button>
+        </div>` : `<p class="lead">Sind pole veel brigaadi lisatud, seega näed üldkalendrit.</p>`}
+      <p class="lead">${showBrigade ? "Brigaadi " + esc(viewName) + " tööd ja puhkused." : "Kõigi brigaadide tööd ja puhkused."} Vajuta tööle, et näha aadressi ja muid andmeid.${isAdmin() ? " Kollased on ootel taotlused." : ""}</p>
       <div class="cal-bar">
         <button class="btn btn-secondary btn-small" data-cal="-1">Eelmine kuu</button>
-        <h2 class="cal-title" aria-live="polite">${cap(MONTHS[m])} ${y}</h2>
+        <h2 class="cal-title" aria-live="polite">${cap(MONTHS[c.m])} ${c.y}</h2>
         <button class="btn btn-secondary btn-small" data-cal="1">Järgmine kuu</button>
         <button class="btn btn-secondary btn-small" data-cal="0">Tänane kuu</button>
       </div>
       <ul class="cal-legend">
         <li><span class="sw cal-work"></span>Töö</li>
-        <li><span class="sw cal-away"></span>Eemal (kinnitatud)</li>
+        <li><span class="sw cal-away"></span>Eemal</li>
         ${isAdmin() ? '<li><span class="sw cal-pending"></span>Ootel taotlus</li>' : ""}
       </ul>
+      ${sel ? `
+        <div class="panel" id="cal-detail" tabindex="-1">
+          <div class="work-top">
+            <div>
+              <div class="work-time">${esc(fmtLong(sel.work_date))}, ${esc(workTime(sel))}</div>
+              <div class="work-title">${esc(sel.title)}</div>
+            </div>
+            <button class="btn btn-secondary btn-small" data-close="1">Sulge</button>
+          </div>
+          ${workInfoRows(sel)}
+          ${sel.details ? `<div class="details">${esc(sel.details)}</div>` : ""}
+          ${isAdmin() ? `<div class="actions"><a class="btn btn-secondary btn-small" href="#/plaan">Ava tööplaanis</a></div>` : ""}
+        </div>` : ""}
       <div class="cal">
         ${WEEKDAYS.map((w) => `<div class="cal-head">${w}</div>`).join("")}
         ${cells.join("")}
       </div>
-      ${work.data.length + away.data.length === 0 ? '<div class="empty" style="margin-top:20px">Selles kuus pole töid ega puhkusi.</div>' : ""}`;
+      ${work.data.length + awayRows.length === 0 ? '<div class="empty" style="margin-top:20px">Selles kuus pole töid ega puhkusi.</div>' : ""}`;
 
     main.querySelectorAll("[data-cal]").forEach((b) => b.addEventListener("click", () => {
       const step = Number(b.dataset.cal);
-      if (step === 0) { const n = new Date(); state.cal = { y: n.getFullYear(), m: n.getMonth() }; }
-      else { const d = new Date(state.cal.y, state.cal.m + step, 1); state.cal = { y: d.getFullYear(), m: d.getMonth() }; }
+      const d = step === 0 ? new Date() : new Date(c.y, c.m + step, 1);
+      c.y = d.getFullYear(); c.m = d.getMonth(); c.selected = null;
       renderCalendar();
     }));
+    main.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { c.view = b.dataset.view; c.selected = null; renderCalendar(); }));
+    const cb = main.querySelector("#cal-brigade");
+    if (cb) cb.addEventListener("change", () => { c.brigade = cb.value; c.selected = null; renderCalendar(); });
+    main.querySelectorAll("[data-work]").forEach((b) => b.addEventListener("click", async () => {
+      c.selected = b.dataset.work; await renderCalendar();
+      const p = document.getElementById("cal-detail"); if (p) { p.scrollIntoView({ block: "start" }); p.focus(); }
+    }));
+    const close = main.querySelector("[data-close]");
+    if (close) close.addEventListener("click", () => { c.selected = null; renderCalendar(); });
   }
 
-  /* ---------- team (employees, read only) ---------- */
+  /* ---------- colleagues (employees, names only) ---------- */
 
-  async function renderTeam() {
+  async function renderColleagues() {
     await loadMe();
     const today = todayStr();
     const { data: away, error } = await sb.rpc("team_absences", { from_date: today, to_date: today });
     if (error) throw error;
     const awayIds = new Set(away.map((a) => a.user_id));
-    const people = Object.values(state.people).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email, "et"));
+    const people = Object.values(state.people).sort(byName);
+    const groups = brigadeList().map((b) => ({ title: b.name, list: people.filter((p) => p.brigade_id === b.id) }));
+    const managers = people.filter((p) => p.role === "admin" && !p.brigade_id);
+    const others = people.filter((p) => p.role !== "admin" && !p.brigade_id);
+    if (managers.length) groups.unshift({ title: "Juhid", list: managers });
+    if (others.length) groups.push({ title: "Brigaadita", list: others });
+
     main.innerHTML = `
-      <h1>Töötajad</h1>
-      <p class="lead">Meeskonna kontaktid. Vajuta e-posti aadressile, et kirjutada.</p>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Nimi</th><th>E-post</th><th>Roll</th><th>Täna</th></tr></thead>
-        <tbody>${people.map((p) => `<tr>
-          <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}</td>
-          <td><a href="mailto:${esc(p.email)}">${esc(p.email)}</a></td>
-          <td>${p.role === "admin" ? "Juht" : "Töötaja"}</td>
-          <td>${awayIds.has(p.id) ? '<span class="status status-pending">Eemal</span>' : "Tööl"}</td>
-        </tr>`).join("")}</tbody>
-      </table></div>`;
+      <h1>Kolleegid</h1>
+      <p class="lead">Kõik töötajad brigaadide kaupa. Märge "Eemal" näitab, kes on täna puhkusel või muul põhjusel ära.</p>
+      ${groups.filter((g) => g.list.length).map((g) => `
+        <section class="people-group">
+          <h2>${esc(g.title)}${state.me.brigade_id && g.title === brigadeName(state.me.brigade_id) ? " (sinu brigaad)" : ""}</h2>
+          <ul class="name-list">
+            ${g.list.map((p) => `<li><span>${esc(p.full_name || "Nimi puudub")}${p.id === state.me.id ? " (sina)" : ""}</span>
+              ${awayIds.has(p.id) ? '<span class="status status-pending">Eemal</span>' : ""}</li>`).join("")}
+          </ul>
+        </section>`).join("")}`;
   }
 
-  /* ---------- people (admin) ---------- */
+  /* ---------- employees and brigades (managers) ---------- */
 
   async function renderPeople() {
     await loadMe();
-    const { data: invites, error } = await sb.from("invites").select("*").order("created_at");
-    if (error) throw error;
-    const people = Object.values(state.people).sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email, "et"));
+    const people = Object.values(state.people).sort(byName);
+    const brigades = brigadeList();
     const link = location.origin + location.pathname;
+    const count = (bid) => people.filter((p) => p.brigade_id === bid).length;
+    const brigadeOptions = (selected) => `<option value="">Brigaadita</option>` +
+      brigades.map((b) => `<option value="${esc(b.id)}" ${b.id === selected ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+    const cr = state.created;
 
     main.innerHTML = `
       <h1>Töötajad</h1>
-      <p class="lead">Lisa siia iga töötaja e-posti aadress. Seejärel saada talle tööportaali aadress. Ta valib seal "Loo konto" ja kasutab sama e-posti aadressi.</p>
-      <form class="panel" id="inv-form" novalidate>
-        <h2>Lisa töötaja</h2>
+      <p class="lead">Loo siin töötajale konto ja lisa ta brigaadi. Anna talle e-posti aadress ja parool, millega ta tööportaali sisse logib.</p>
+
+      ${cr ? `<div class="notice" id="created-msg" tabindex="-1">
+          Konto on loodud. Anna töötajale ${esc(cr.name)} need andmed:<br>
+          Aadress: ${esc(link)}<br>
+          E-post: ${esc(cr.email)}<br>
+          Parool: see, mille just sisestasid.</div>` : ""}
+
+      <form class="panel" id="new-form" novalidate>
+        <h2>Uus töötaja</h2>
         <div class="form-grid">
-          <div class="field"><label for="i-name">Ees- ja perekonnanimi</label><input id="i-name" name="full_name" required></div>
-          <div class="field"><label for="i-email">E-posti aadress</label><input id="i-email" name="email" type="email" required></div>
-          <div class="field"><label for="i-role">Roll</label>
-            <select id="i-role" name="role"><option value="employee">Töötaja</option><option value="admin">Juht (saab kinnitada ja tööplaani muuta)</option></select></div>
+          <div class="field"><label for="n-name">Ees- ja perekonnanimi</label><input id="n-name" name="full_name" required></div>
+          <div class="field"><label for="n-email">E-posti aadress</label><input id="n-email" name="email" type="email" autocomplete="off" required></div>
+          <div class="field"><label for="n-pass">Parool</label><input id="n-pass" name="password" type="text" autocomplete="off" minlength="8" required>
+            <span class="hint">Vähemalt 8 märki. Kui töötaja parooli unustab, saad allpool talle uue määrata.</span></div>
+          <div class="field"><label for="n-brigade">Brigaad</label><select id="n-brigade" name="brigade_id">${brigadeOptions("")}</select>
+            ${brigades.length ? "" : '<span class="hint">Brigaade pole veel. Lisa need allpool.</span>'}</div>
+          <div class="field"><label for="n-role">Roll</label>
+            <select id="n-role" name="role"><option value="employee">Töötaja</option><option value="admin">Juht (näeb taotlusi, tööplaani ja töötajaid)</option></select></div>
         </div>
         <div class="form-msg" hidden></div>
-        <div class="actions"><button class="btn" type="submit">Lisa töötaja</button></div>
-        <p style="margin-bottom:0">Tööportaali aadress, mida töötajale saata: <strong>${esc(link)}</strong></p>
+        <div class="actions"><button class="btn" type="submit">Loo konto</button></div>
       </form>
-      <section>
-        <h2>Ootavad konto loomist (${invites.length})</h2>
-        ${invites.length === 0 ? '<div class="empty">Kõik lisatud töötajad on konto loonud.</div>' : `
-          <div class="table-wrap"><table>
-            <thead><tr><th>Nimi</th><th>E-post</th><th>Roll</th><th></th></tr></thead>
-            <tbody>${invites.map((i) => `<tr><td>${esc(i.full_name)}</td><td>${esc(i.email)}</td><td>${i.role === "admin" ? "Juht" : "Töötaja"}</td>
-              <td><button class="btn btn-secondary btn-small" data-uninvite="${esc(i.email)}">Eemalda</button></td></tr>`).join("")}</tbody>
-          </table></div>`}
-      </section>
+
       <section>
         <h2>Meeskond (${people.length})</h2>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Nimi</th><th>E-post</th><th>Roll</th><th></th></tr></thead>
+        <div class="table-wrap"><table class="people-table">
+          <thead><tr><th>Nimi</th><th>Brigaad</th><th>Roll</th><th></th></tr></thead>
           <tbody>${people.map((p) => `<tr>
-            <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}</td>
-            <td>${esc(p.email)}</td>
-            <td>${p.id === state.me.id ? "Juht" : `<select id="r-${esc(p.id)}" data-role="${esc(p.id)}" aria-label="Roll: ${esc(p.full_name || p.email)}">
+            <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}<br><span class="muted">${esc(p.email)}</span></td>
+            <td><select data-brigade="${esc(p.id)}" aria-label="Brigaad: ${esc(p.full_name || p.email)}">${brigadeOptions(p.brigade_id)}</select></td>
+            <td>${p.id === state.me.id ? "Juht" : `<select data-role="${esc(p.id)}" aria-label="Roll: ${esc(p.full_name || p.email)}">
                 <option value="employee" ${p.role === "employee" ? "selected" : ""}>Töötaja</option>
                 <option value="admin" ${p.role === "admin" ? "selected" : ""}>Juht</option></select>`}</td>
-            <td>${p.id === state.me.id ? "" : `<button class="btn btn-secondary btn-small" data-remove="${esc(p.id)}">Eemalda</button>`}</td>
-          </tr>`).join("")}</tbody>
+            <td class="row-actions">${p.id === state.me.id ? "" : `
+              <button class="btn btn-secondary btn-small" data-pw="${esc(p.id)}">Uus parool</button>
+              <button class="btn btn-secondary btn-small" data-remove="${esc(p.id)}">Eemalda</button>`}</td>
+          </tr>
+          ${state.pwFor === p.id ? `<tr class="pw-row"><td colspan="4">
+            <form class="pw-form" data-user="${esc(p.id)}" novalidate>
+              <div class="field"><label for="pw-${esc(p.id)}">Uus parool töötajale ${esc(p.full_name || p.email)}</label>
+                <input id="pw-${esc(p.id)}" name="password" type="text" autocomplete="off" minlength="8" required>
+                <span class="hint">Vähemalt 8 märki. Anna see töötajale edasi.</span></div>
+              <div class="form-msg" hidden></div>
+              <div class="actions"><button class="btn btn-small" type="submit">Salvesta parool</button>
+                <button class="btn btn-secondary btn-small" type="button" data-pwcancel="1">Tühista</button></div>
+            </form></td></tr>` : ""}`).join("")}</tbody>
         </table></div>
+      </section>
+
+      <section>
+        <h2>Brigaadid (${brigades.length})</h2>
+        <form class="panel" id="brigade-form" novalidate>
+          <div class="form-grid">
+            <div class="field"><label for="b-name">Uue brigaadi nimi</label><input id="b-name" name="name" placeholder="Näiteks: Brigaad 1" required></div>
+          </div>
+          <div class="form-msg" hidden></div>
+          <div class="actions"><button class="btn" type="submit">Lisa brigaad</button></div>
+        </form>
+        ${brigades.length === 0 ? '<div class="empty">Brigaade pole veel lisatud.</div>' : `
+          <div class="table-wrap"><table>
+            <thead><tr><th>Brigaad</th><th>Töötajaid</th><th></th></tr></thead>
+            <tbody>${brigades.map((b) => `<tr><td><strong>${esc(b.name)}</strong></td><td>${count(b.id)}</td>
+              <td class="row-actions"><button class="btn btn-secondary btn-small" data-rename="${esc(b.id)}">Muuda nime</button>
+                <button class="btn btn-secondary btn-small" data-delbrigade="${esc(b.id)}">Kustuta</button></td></tr>`).join("")}</tbody>
+          </table></div>`}
       </section>`;
 
-    const f = main.querySelector("#inv-form");
-    f.addEventListener("submit", (e) => {
-      e.preventDefault(); const d = formData(f);
-      if (!d.full_name || !d.email || !/^\S+@\S+\.\S+$/.test(d.email)) return showError(f, { message: "Sisesta nimi ja korrektne e-posti aadress." });
-      d.email = d.email.toLowerCase();
-      if (Object.values(state.people).some((p) => p.email === d.email)) return showError(f, { message: "Sellise e-posti aadressiga töötaja on juba olemas." });
-      busy(f.querySelector("button[type=submit]"), async () => {
-        const { error } = await sb.from("invites").upsert(d);
-        if (error) return showError(f, error);
-        toast(d.full_name + " on lisatud. Saada talle tööportaali aadress."); renderPeople();
+    if (cr) { const m = document.getElementById("created-msg"); m.scrollIntoView({ block: "start" }); m.focus(); }
+
+    const nf = main.querySelector("#new-form");
+    nf.addEventListener("submit", (e) => {
+      e.preventDefault(); const d = formData(nf);
+      d.email = (d.email || "").toLowerCase();
+      if (!d.full_name || !/^\S+@\S+\.\S+$/.test(d.email)) return showError(nf, { message: "BAD_INPUT" });
+      if (!d.password || d.password.length < 8) return showError(nf, { message: "SHORT_PASSWORD" });
+      if (people.some((p) => p.email === d.email)) return showError(nf, { message: "already exists" });
+      busy(nf.querySelector("button[type=submit]"), async () => {
+        try { await employeesFn({ action: "create", ...d }); }
+        catch (err) { return showError(nf, err); }
+        state.created = { name: d.full_name, email: d.email };
+        await renderPeople();
       });
     });
-    main.querySelectorAll("[data-uninvite]").forEach((b) => b.addEventListener("click", async () => {
-      const { error } = await sb.from("invites").delete().eq("email", b.dataset.uninvite);
+
+    main.querySelectorAll("[data-brigade]").forEach((s) => s.addEventListener("change", async () => {
+      const { error } = await sb.from("profiles").update({ brigade_id: s.value || null }).eq("id", s.dataset.brigade);
       if (error) return toast(friendlyError(error));
-      renderPeople();
+      toast("Brigaad on muudetud."); state.created = null; renderPeople();
     }));
     main.querySelectorAll("[data-role]").forEach((s) => s.addEventListener("change", async () => {
       const { error } = await sb.from("profiles").update({ role: s.value }).eq("id", s.dataset.role);
       if (error) return toast(friendlyError(error));
-      toast("Roll on muudetud."); renderPeople();
+      toast("Roll on muudetud."); state.created = null; renderPeople();
     }));
+    main.querySelectorAll("[data-pw]").forEach((b) => b.addEventListener("click", async () => {
+      state.pwFor = b.dataset.pw; state.created = null; await renderPeople();
+      const i = document.getElementById("pw-" + state.pwFor); if (i) i.focus();
+    }));
+    const pwc = main.querySelector("[data-pwcancel]");
+    if (pwc) pwc.addEventListener("click", () => { state.pwFor = null; renderPeople(); });
+    const pf = main.querySelector(".pw-form");
+    if (pf) pf.addEventListener("submit", (e) => {
+      e.preventDefault(); const d = formData(pf);
+      if (!d.password || d.password.length < 8) return showError(pf, { message: "SHORT_PASSWORD" });
+      busy(pf.querySelector("button[type=submit]"), async () => {
+        try { await employeesFn({ action: "set_password", user_id: pf.dataset.user, password: d.password }); }
+        catch (err) { return showError(pf, err); }
+        toast("Uus parool on salvestatud. Anna see töötajale edasi.");
+        state.pwFor = null; renderPeople();
+      });
+    });
     main.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
       const name = personName(b.dataset.remove);
-      if (!confirm(`Kas eemaldada ${name} tööportaalist? Tema puhkusetaotlused kustutatakse ja ta ei pääse enam sisse.`)) return;
-      const { error } = await sb.from("profiles").delete().eq("id", b.dataset.remove);
+      if (!confirm(`Kas eemaldada ${name} tööportaalist? Konto ja tema puhkusetaotlused kustutatakse. Seda ei saa tagasi võtta.`)) return;
+      try { await employeesFn({ action: "delete", user_id: b.dataset.remove }); }
+      catch (err) { return toast(friendlyError(err)); }
+      toast(name + " on eemaldatud."); state.created = null; renderPeople();
+    }));
+
+    const bf = main.querySelector("#brigade-form");
+    bf.addEventListener("submit", (e) => {
+      e.preventDefault(); const d = formData(bf);
+      if (!d.name) return showError(bf, { message: "Sisesta brigaadi nimi." });
+      busy(bf.querySelector("button[type=submit]"), async () => {
+        const { error } = await sb.from("brigades").insert({ name: d.name });
+        if (error) return showError(bf, error);
+        toast("Brigaad " + d.name + " on lisatud."); state.created = null; renderPeople();
+      });
+    });
+    main.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", async () => {
+      const cur = brigadeName(b.dataset.rename);
+      const name = (prompt("Brigaadi uus nimi:", cur) || "").trim();
+      if (!name || name === cur) return;
+      const { error } = await sb.from("brigades").update({ name }).eq("id", b.dataset.rename);
       if (error) return toast(friendlyError(error));
-      toast(name + " on eemaldatud."); renderPeople();
+      toast("Nimi on muudetud."); state.created = null; renderPeople();
+    }));
+    main.querySelectorAll("[data-delbrigade]").forEach((b) => b.addEventListener("click", async () => {
+      const name = brigadeName(b.dataset.delbrigade);
+      if (!confirm(`Kas kustutada brigaad ${name}? Töötajad ja tööd jäävad alles, aga ilma brigaadita.`)) return;
+      const { error } = await sb.from("brigades").delete().eq("id", b.dataset.delbrigade);
+      if (error) return toast(friendlyError(error));
+      toast("Brigaad on kustutatud."); state.created = null; renderPeople();
     }));
   }
 })();
