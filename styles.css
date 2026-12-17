@@ -359,3 +359,85 @@ button.cal-item:hover { text-decoration: underline; }
 @media (min-width: 641px) {
   .mainnav a { padding: 14px 14px; font-size: 0.9rem; white-space: nowrap; }
 }
+
+/* ===== Compact sizing (one step smaller everywhere; colors unchanged) ===== */
+html { font-size: 17px; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.15rem; }
+h3 { font-size: 1.05rem; }
+.lead { font-size: 1rem; margin-bottom: 20px; }
+.page { padding: 24px 20px 60px; }
+section + section { margin-top: 36px; }
+
+.topbar-inner { padding: 10px 20px; }
+.brand img { height: 32px; }
+.brand-sub { font-size: 0.85rem; }
+.user-box { font-size: 0.9rem; gap: 12px; }
+.link-button { min-height: 36px; padding: 4px 12px; font-size: 0.85rem; border-width: 1px; }
+
+.btn { min-height: 40px; padding: 6px 16px; font-size: 0.8rem; border-width: 2px; }
+.btn-small { min-height: 34px; padding: 4px 12px; font-size: 0.75rem; }
+.seg button { min-height: 40px; padding: 6px 14px; font-size: 0.85rem; }
+.plain-link { font-size: 0.85rem; }
+
+input, select, textarea { min-height: 42px; padding: 7px 10px; border-width: 1px; }
+textarea { min-height: 80px; }
+.field label, .field .label { margin-bottom: 4px; font-size: 0.95rem; }
+.field .hint { font-size: 0.8rem; }
+.form-grid { gap: 14px 20px; }
+.checkbox input { width: 22px; height: 22px; }
+
+.panel { padding: 18px; border-left-width: 5px; margin-bottom: 22px; }
+.card { padding: 16px 18px; margin-bottom: 12px; border-width: 1px; }
+.empty { padding: 14px 16px; }
+.toolbar { padding: 10px 14px; margin-bottom: 20px; }
+.actions { margin-top: 16px; gap: 8px; }
+.error, .notice { padding: 10px 14px; margin: 12px 0; }
+
+.work-time, .work-title, .req-period { font-size: 1.05rem; }
+.status { font-size: 0.8rem; padding: 2px 8px; border-width: 1px; }
+.day-head { margin: 26px 0 10px; }
+.day-head h2 { font-size: 1.05rem; }
+th, td { padding: 10px 10px; }
+
+.cal-title { font-size: 1.2rem; }
+.cal-cell { min-height: 100px; padding: 6px; }
+.cal-num { font-size: 0.95rem; }
+.cal-item, button.cal-item { font-size: 0.75rem; padding: 4px 6px; }
+.cal-legend { font-size: 0.9rem; }
+.sw { width: 18px; height: 18px; }
+
+.name-list li { font-size: 1rem; padding: 10px 2px; }
+.toast { padding: 12px 20px; font-size: 0.95rem; }
+
+@media (min-width: 641px) {
+  .mainnav a { padding: 11px 14px; font-size: 0.85rem; border-bottom-width: 4px; }
+}
+
+@media (max-width: 640px) {
+  html { font-size: 16px; }
+  h1 { font-size: 1.35rem; }
+  h2 { font-size: 1.05rem; }
+  .page { padding: 16px 12px 50px; }
+  .topbar-inner { padding: 8px 12px; }
+  .brand img { height: 24px; }
+
+  .mainnav { padding: 0 12px 10px; }
+  .mainnav ul { gap: 6px; }
+  .mainnav a { min-height: 38px; padding: 6px 4px; font-size: 0.75rem; border-width: 1px; }
+
+  .btn { min-height: 40px; font-size: 0.8rem; }
+  .btn-small { min-height: 36px; }
+  input, select, textarea { min-height: 42px; }
+  .panel { padding: 14px; }
+  .card { padding: 12px 14px; }
+  .cal-cell { padding: 10px; margin-bottom: 8px; }
+  .cal-full { font-size: 1rem; }
+  .cal-item, button.cal-item { font-size: 0.9rem; padding: 6px 10px; }
+  .stack tr { padding: 8px 12px; margin-bottom: 10px; border-width: 1px; }
+  .stack td { padding: 4px 0; }
+  .stack td::before { font-size: 0.7rem; }
+}
+@media (max-width: 860px) {
+  .cal-cell { min-height: 0; }
+}
