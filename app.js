@@ -118,7 +118,7 @@
   // Managers also get requests, work plan and employees; employees get colleague names.
   const ROUTES = {
     "kalender": { title: "Kalender", render: () => renderCalendar("all"), admin: true },
-    "meeskond": { title: "Meeskonna kalender", render: () => renderCalendar("team") },
+    "meeskond": { title: "Kalender", render: () => renderCalendar("team"), employee: true },
     "puhkus": { title: "Minu puhkused", render: renderMyTimeOff },
     "taotlused": { title: "Taotlused", render: renderRequests, admin: true },
     "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
@@ -377,7 +377,7 @@
         <h1>Tööplaan</h1>
         ${!p.adding ? `<button class="btn" data-act="add">Lisa uus töö</button>` : ""}
       </div>
-      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali meeskond, siis näeb töö ka meeskonna kalendris.</p>
+      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali meeskond, siis näeb selle meeskonna töötaja tööd oma kalendris.</p>
       ${p.adding ? workForm(null) : ""}
       <div class="toolbar">
         <div class="field inline-field"><label for="plan-brigade">Näita</label>
@@ -1196,7 +1196,11 @@
   }
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
-    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").then((reg) => {
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+      }).catch(() => {});
+    });
   }
 
   /* ---------- managers' phone menu ("Menüü") ---------- */

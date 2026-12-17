@@ -2,7 +2,7 @@
    Always tries the network first, so staff get every update straight away.
    The saved copy is only used when there is no connection.
    Data from Supabase is never stored here. */
-const CACHE = "tooportaal-v3";
+const CACHE = "tooportaal-v4";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "vendor/supabase.js",
   "manifest.webmanifest", "assets/logo-white.png", "assets/icon-192.png"];
 
@@ -29,7 +29,8 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return; // Supabase, fonts: straight to the network
   e.respondWith(
-    fetch(req)
+    // "no-cache" asks the server whether the file changed, so a new version shows up at once.
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
