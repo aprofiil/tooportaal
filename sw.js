@@ -2,7 +2,7 @@
    Always tries the network first, so staff get every update straight away.
    The saved copy is only used when there is no connection.
    Data from Supabase is never stored here. */
-const CACHE = "tooportaal-v1";
+const CACHE = "tooportaal-v2";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "vendor/supabase.js",
   "manifest.webmanifest", "assets/logo-white.png", "assets/icon-192.png"];
 

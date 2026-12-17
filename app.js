@@ -16,11 +16,13 @@
     people: {},        // id -> profile
     brigades: {},      // id -> brigade
     recovering: false, // password reset in progress
-    plan: { brigade: "", past: false, editing: null, adding: false },
+    plan: { brigade: "", past: false, editing: null, adding: false, open: new Set() },
     cal: null,         // { y, m, view: "brigade" | "all", brigade: "", selected: null }
     loginTab: "login",
     created: null,     // last created account, shown once to the manager
     pwFor: null,       // employee whose password form is open
+    peopleOpen: new Set(), // people whose row is opened on the Töötajad page
+    addingPerson: false,   // new-person form shown
     welcome: INVITED,  // first visit from an invite: choose a password
   };
   if (INVITED) state.recovering = true;
@@ -125,10 +127,13 @@
     "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
   const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
+  // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
+  const NAV_MORE = ["puhkus", "tunnid", "plaan", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid", "kolleegid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const BELL_SVG = svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
+  const MENU_SVG = svg('<path d="M4 6h16M4 12h16M4 18h16"/>');
   const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid", kolleegid: "Kolleegid" };
   const ICONS = {
     kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
@@ -161,11 +166,14 @@
       pending = count || 0;
     }
     const r = currentRoute();
+    const more = isAdmin() ? NAV_MORE : [];
     nav.innerHTML = "<ul>" + (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).map((k) =>
-      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span><span class="nav-long">${esc(titleOf(k))}</span><span class="nav-short" aria-hidden="true">${esc(shortOf(k))}</span>${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
+      `<li${more.includes(k) ? ' class="nav-more-item"' : ""}><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span><span class="nav-long">${esc(titleOf(k))}</span><span class="nav-short" aria-hidden="true">${esc(shortOf(k))}</span>${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
     ).join("") + `<li class="nav-bell-li"><button type="button" class="nav-bell" data-bell aria-label="Teavitused" aria-expanded="${notifPanel ? "true" : "false"}">
         <span class="nav-icon" aria-hidden="true">${BELL_SVG}</span><span class="nav-short" aria-hidden="true">Teated</span>
-        <span class="nav-count" data-bellcount hidden></span></button></li></ul>`;
+        <span class="nav-count" data-bellcount hidden></span></button></li>${more.length ? `
+      <li class="nav-menu-li"><button type="button" class="nav-bell nav-menu-btn${more.includes(r) ? " is-here" : ""}" data-navmenu aria-expanded="${navMenu ? "true" : "false"}" aria-label="Menüü">
+        <span class="nav-icon" aria-hidden="true">${MENU_SVG}</span><span class="nav-short" aria-hidden="true">Menüü</span></button></li>` : ""}</ul>`;
     updateBell();
     nav.hidden = false;
   }
@@ -189,7 +197,7 @@
 
   window.addEventListener("hashchange", () => {
     closeSheet();
-    state.plan.editing = null; state.plan.adding = false; state.created = null; state.pwFor = null;
+    state.plan.editing = null; state.plan.adding = false; state.created = null; state.pwFor = null; state.addingPerson = false;
     route().then(() => main.focus());
   });
 
@@ -402,19 +410,30 @@
   }
   const workTime = (it) => it.start_time ? (fmtTime(it.start_time) + (it.end_time ? " - " + fmtTime(it.end_time) : "")) : "Kellaaeg määramata";
 
+  const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const BUBBLE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>';
+
+  // One job in the work plan: a compact row that opens to show everything.
   function workCard(it) {
     const comments = (it.work_comments || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const open = state.plan.open.has(it.id);
+    const sub = [it.client_name, it.address].filter(Boolean).join(", ");
     return `
-      <article class="card" id="w-${esc(it.id)}">
-        <div class="work-top">
-          <div>
-            <div class="work-time">${esc(workTime(it))}</div>
-            <div class="work-title">${esc(it.title)}</div>
-          </div>
-          <div class="actions" style="margin-top:0">
-            <button class="btn btn-secondary btn-small" data-act="edit" data-id="${esc(it.id)}">Muuda</button>
-            <button class="btn btn-secondary btn-small" data-act="del" data-id="${esc(it.id)}">Kustuta</button></div>
-        </div>
+      <article class="card fold${open ? " is-open" : ""}" id="w-${esc(it.id)}">
+        <button type="button" class="fold-head" data-toggle="${esc(it.id)}" aria-expanded="${open}" aria-controls="wb-${esc(it.id)}">
+          <span class="fold-time">${it.start_time ? esc(fmtTime(it.start_time)) + (it.end_time ? "<br>" + esc(fmtTime(it.end_time)) : "") : "Aeg<br>lahtine"}</span>
+          <span class="fold-main"><strong>${esc(it.title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
+          <span class="fold-meta">
+            ${it.brigade_id ? `<span class="pill">${esc(brigadeName(it.brigade_id))}</span>` : ""}
+            ${comments.length ? `<span class="count" aria-label="${comments.length} kommentaari">${BUBBLE}${comments.length}</span>` : ""}
+          </span>
+          ${CHEVRON}
+        </button>
+        ${open ? `<div class="fold-body" id="wb-${esc(it.id)}">
+        <div class="actions" style="margin-top:0">
+          <button class="btn btn-secondary btn-small" data-act="edit" data-id="${esc(it.id)}">Muuda</button>
+          <button class="btn btn-secondary btn-small" data-act="del" data-id="${esc(it.id)}">Kustuta</button></div>
+        <div class="work-time" style="margin-top:12px">${esc(workTime(it))}</div>
         ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
         <div class="comments">
@@ -431,6 +450,7 @@
             <div class="actions" style="margin-top:12px"><button class="btn btn-secondary btn-small" type="submit">Lisa kommentaar</button></div>
           </form>
         </div>
+        </div>` : ""}
       </article>`;
   }
 
@@ -477,6 +497,12 @@
   }
 
   function bindPlan() {
+    main.querySelectorAll("[data-toggle]").forEach((b) => b.addEventListener("click", async () => {
+      const id = b.dataset.toggle, o = state.plan.open;
+      o.has(id) ? o.delete(id) : o.add(id);
+      await renderPlan();
+      const c = document.getElementById("w-" + id); if (c) c.scrollIntoView({ block: "nearest" });
+    }));
     main.querySelectorAll("[data-act]").forEach((el) => {
       const act = el.dataset.act;
       if (act === "past") return el.addEventListener("change", () => { state.plan.past = el.checked; renderPlan(); });
@@ -513,6 +539,7 @@
         const { error } = id ? await sb.from("work_items").update(d).eq("id", id) : await sb.from("work_items").insert(d);
         if (error) return showError(wf, error);
         state.plan.adding = false; state.plan.editing = null;
+        if (id) state.plan.open.add(id);
         toast(id ? "Muudatused on salvestatud." : "Töö on lisatud tööplaani.");
         if (d.work_date < todayStr()) state.plan.past = true;
         renderPlan();
@@ -1170,6 +1197,36 @@
     window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
   }
 
+  /* ---------- managers' phone menu ("Menüü") ---------- */
+
+  let navMenu = null;
+  function openNavMenu() {
+    closeNotifs(); closeSheet();
+    const r = currentRoute();
+    navMenu = document.createElement("div");
+    navMenu.className = "notif-panel nav-panel";
+    navMenu.setAttribute("role", "dialog");
+    navMenu.setAttribute("aria-label", "Menüü");
+    navMenu.innerHTML = `<div class="notif-head"><h2>Menüü</h2></div>
+      <ul class="nav-panel-list">${NAV_MORE.map((k) => `
+        <li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span>${esc(titleOf(k))}</a></li>`).join("")}
+      </ul>`;
+    document.body.appendChild(navMenu);
+    document.querySelectorAll("[data-navmenu]").forEach((b) => b.setAttribute("aria-expanded", "true"));
+    // Close after the browser has followed the link (a removed link would not navigate).
+    navMenu.addEventListener("click", (e) => { if (e.target.closest("a")) setTimeout(closeNavMenu, 0); });
+  }
+  function closeNavMenu() {
+    if (navMenu) { navMenu.remove(); navMenu = null; }
+    document.querySelectorAll("[data-navmenu]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-navmenu]")) { e.stopPropagation(); navMenu ? closeNavMenu() : openNavMenu(); return; }
+    if (navMenu && !navMenu.contains(e.target)) closeNavMenu();
+  }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && navMenu) closeNavMenu(); });
+  window.addEventListener("hashchange", closeNavMenu);
+
   /* ---------- notifications (bell in the header) ---------- */
 
   state.notifs = [];
@@ -1236,7 +1293,7 @@
   }
 
   function openNotifs() {
-    closeSheet();
+    closeSheet(); closeNavMenu();
     notifPanel = document.createElement("div");
     notifPanel.className = "notif-panel";
     notifPanel.id = "notif-panel";
@@ -1307,8 +1364,11 @@
     const cr = state.created;
 
     main.innerHTML = `
-      <h1>Töötajad</h1>
-      <p class="lead">Loo siin töötajale konto ja lisa ta meeskonda. Saada talle kutse e-postiga, siis valib ta ise parooli. Või pane parool ise ja anna see talle edasi.</p>
+      <div class="page-head">
+        <h1>Töötajad</h1>
+        ${state.addingPerson ? "" : '<button class="btn" data-addperson>Lisa uus töötaja</button>'}
+      </div>
+      <p class="lead">Vajuta inimesele, et muuta tema meeskonda, rolli või parooli.</p>
 
       ${cr && cr.invited ? `<div class="notice" id="created-msg" tabindex="-1">
           Kutse on saadetud aadressile ${esc(cr.email)}. ${esc(cr.name)} saab e-kirja lingiga, valib endale parooli ja saab kohe sisse.</div>` : ""}
@@ -1318,8 +1378,9 @@
           E-post: ${esc(cr.email)}<br>
           Parool: see, mille just sisestasid.</div>` : ""}
 
-      <form class="panel" id="new-form" novalidate>
+      ${state.addingPerson ? `<form class="panel" id="new-form" novalidate>
         <h2>Uus töötaja</h2>
+        <p class="muted" style="margin-top:-6px">Saada kutse e-postiga, siis valib ta ise parooli. Või pane parool ise ja anna see talle edasi.</p>
         <div class="form-grid">
           <div class="field"><label for="n-name">Ees- ja perekonnanimi</label><input id="n-name" name="full_name" required></div>
           <div class="field"><label for="n-email">E-posti aadress</label><input id="n-email" name="email" type="email" autocomplete="off" required></div>
@@ -1336,8 +1397,9 @@
             <select id="n-role" name="role"><option value="employee">Töötaja</option><option value="admin">Juht (näeb taotlusi, tööplaani ja töötajaid)</option></select></div>
         </div>
         <div class="form-msg" hidden></div>
-        <div class="actions"><button class="btn" type="submit" id="n-submit">Saada kutse</button></div>
-      </form>
+        <div class="actions"><button class="btn" type="submit" id="n-submit">Saada kutse</button>
+          <button class="btn btn-secondary" type="button" data-addcancel>Tühista</button></div>
+      </form>` : ""}
 
       ${pending.length ? `<section>
         <h2>Ootavad kutsed (${pending.length})</h2>
@@ -1355,28 +1417,45 @@
       <section>
         <p class="muted">Tööportaali saab panna telefoni nagu rakenduse. Juhend ja link töötajatele: <a href="#/paigalda">Paigalda telefoni</a>.</p>
         <h2>Töötajad (${people.length})</h2>
-        <div class="table-wrap"><table class="stack people-table">
-          <thead><tr><th>Nimi</th><th>Meeskond</th><th>Roll</th><th></th></tr></thead>
-          <tbody>${people.map((p) => `<tr>
-            <td><strong>${esc(p.full_name || "Nimi puudub")}</strong>${p.id === state.me.id ? " (sina)" : ""}<br><span class="muted">${esc(p.email)}</span></td>
-            <td><select data-brigade="${esc(p.id)}" aria-label="Meeskond: ${esc(p.full_name || p.email)}">${brigadeOptions(p.brigade_id)}</select></td>
-            <td>${p.id === state.me.id ? "Juht" : `<select data-role="${esc(p.id)}" aria-label="Roll: ${esc(p.full_name || p.email)}">
-                <option value="employee" ${p.role === "employee" ? "selected" : ""}>Töötaja</option>
-                <option value="admin" ${p.role === "admin" ? "selected" : ""}>Juht</option></select>`}</td>
-            <td class="row-actions">${p.id === state.me.id ? "" : `
-              <button class="btn btn-secondary btn-small" data-pw="${esc(p.id)}">Uus parool</button>
-              <button class="btn btn-secondary btn-small" data-remove="${esc(p.id)}">Eemalda</button>`}</td>
-          </tr>
-          ${state.pwFor === p.id ? `<tr class="pw-row"><td colspan="4">
-            <form class="pw-form" data-user="${esc(p.id)}" novalidate>
-              <div class="field"><label for="pw-${esc(p.id)}">Uus parool töötajale ${esc(p.full_name || p.email)}</label>
-                <input id="pw-${esc(p.id)}" name="password" type="text" autocomplete="off" minlength="8" required>
-                <span class="hint">Vähemalt 8 märki. Anna see töötajale edasi.</span></div>
-              <div class="form-msg" hidden></div>
-              <div class="actions"><button class="btn btn-small" type="submit">Salvesta parool</button>
-                <button class="btn btn-secondary btn-small" type="button" data-pwcancel="1">Tühista</button></div>
-            </form></td></tr>` : ""}`).join("")}</tbody>
-        </table></div>
+        <ul class="people-list">
+          ${people.map((p) => {
+            const open = state.peopleOpen.has(p.id) || state.pwFor === p.id;
+            const self = p.id === state.me.id;
+            return `<li class="card fold${open ? " is-open" : ""}" id="pp-${esc(p.id)}">
+            <button type="button" class="fold-head" data-popen="${esc(p.id)}" aria-expanded="${open}">
+              <span class="avatar" aria-hidden="true">${esc((p.full_name || p.email).trim().charAt(0).toUpperCase())}</span>
+              <span class="fold-main"><strong>${esc(p.full_name || "Nimi puudub")}${self ? " (sina)" : ""}</strong><span>${esc(p.email)}</span></span>
+              <span class="fold-meta">
+                ${p.brigade_id && brigadeName(p.brigade_id) ? `<span class="pill">${esc(brigadeName(p.brigade_id))}</span>` : ""}
+                ${p.role === "admin" ? '<span class="pill pill-dark">Juht</span>' : ""}
+              </span>
+              ${CHEVRON}
+            </button>
+            ${open ? `<div class="fold-body">
+              <div class="form-grid">
+                <div class="field"><label for="pb-${esc(p.id)}">Meeskond</label>
+                  <select id="pb-${esc(p.id)}" data-brigade="${esc(p.id)}">${brigadeOptions(p.brigade_id)}</select></div>
+                <div class="field"><label for="pr-${esc(p.id)}">Roll</label>
+                  ${self ? '<p style="margin:8px 0 0">Juht (enda rolli ei saa muuta)</p>' : `<select id="pr-${esc(p.id)}" data-role="${esc(p.id)}">
+                    <option value="employee" ${p.role === "employee" ? "selected" : ""}>Töötaja</option>
+                    <option value="admin" ${p.role === "admin" ? "selected" : ""}>Juht</option></select>`}</div>
+              </div>
+              ${self ? "" : state.pwFor === p.id ? `
+                <form class="pw-form" data-user="${esc(p.id)}" novalidate>
+                  <div class="field"><label for="pw-${esc(p.id)}">Uus parool</label>
+                    <input id="pw-${esc(p.id)}" name="password" type="text" autocomplete="off" minlength="8" required>
+                    <span class="hint">Vähemalt 8 märki. Anna see töötajale edasi.</span></div>
+                  <div class="form-msg" hidden></div>
+                  <div class="actions"><button class="btn btn-small" type="submit">Salvesta parool</button>
+                    <button class="btn btn-secondary btn-small" type="button" data-pwcancel="1">Tühista</button></div>
+                </form>` : `
+                <div class="actions">
+                  <button class="btn btn-secondary btn-small" data-pw="${esc(p.id)}">Uus parool</button>
+                  <button class="btn btn-secondary btn-small" data-remove="${esc(p.id)}">Eemalda</button>
+                </div>`}
+            </div>` : ""}
+          </li>`; }).join("")}
+        </ul>
       </section>
 
       <section>
@@ -1399,7 +1478,21 @@
 
     if (cr) { const m = document.getElementById("created-msg"); m.scrollIntoView({ block: "start" }); m.focus(); }
 
+    const addBtn = main.querySelector("[data-addperson]");
+    if (addBtn) addBtn.addEventListener("click", async () => {
+      state.addingPerson = true; state.created = null; await renderPeople(); main.querySelector("#n-name").focus();
+    });
+    const addCancel = main.querySelector("[data-addcancel]");
+    if (addCancel) addCancel.addEventListener("click", () => { state.addingPerson = false; renderPeople(); });
+    main.querySelectorAll("[data-popen]").forEach((b) => b.addEventListener("click", async () => {
+      const id = b.dataset.popen, o = state.peopleOpen;
+      if (o.has(id) || state.pwFor === id) { o.delete(id); if (state.pwFor === id) state.pwFor = null; } else o.add(id);
+      state.created = null; await renderPeople();
+      const c = document.getElementById("pp-" + id); if (c) c.scrollIntoView({ block: "nearest" });
+    }));
+
     const nf = main.querySelector("#new-form");
+    if (nf) {
     const how = nf.querySelector("#n-how"), passField = nf.querySelector("#n-pass-field");
     const syncHow = () => {
       const byPw = how.value === "password";
@@ -1419,9 +1512,11 @@
         try { await employeesFn({ action: invite ? "invite" : "create", ...d }); }
         catch (err) { return showError(nf, err); }
         state.created = { name: d.full_name, email: d.email, invited: invite };
+        state.addingPerson = false;
         await renderPeople();
       });
     });
+    }
 
     main.querySelectorAll("[data-resend]").forEach((b) => b.addEventListener("click", () => {
       const i = pending.find((x) => x.email === b.dataset.resend);
@@ -1450,7 +1545,7 @@
       toast("Roll on muudetud."); state.created = null; renderPeople();
     }));
     main.querySelectorAll("[data-pw]").forEach((b) => b.addEventListener("click", async () => {
-      state.pwFor = b.dataset.pw; state.created = null; await renderPeople();
+      state.pwFor = b.dataset.pw; state.peopleOpen.add(b.dataset.pw); state.created = null; await renderPeople();
       const i = document.getElementById("pw-" + state.pwFor); if (i) i.focus();
     }));
     const pwc = main.querySelector("[data-pwcancel]");
