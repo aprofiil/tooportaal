@@ -229,9 +229,6 @@ button.cal-item { width: 100%; text-align: left; font: inherit; font-size: 0.8re
 button.cal-item:hover { text-decoration: underline; }
 .cal-item.is-selected { outline: 3px solid var(--focus); outline-offset: 1px; }
 #cal-detail:focus { outline: 3px solid var(--focus); }
-.people-group h2 { border-bottom: 3px solid var(--text); padding-bottom: 8px; }
-.name-list { list-style: none; margin: 0; padding: 0; }
-.name-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--line); font-size: 1.1rem; }
 .row-actions { white-space: nowrap; }
 .row-actions .btn + .btn { margin-left: 8px; }
 .pw-row td { background: var(--soft); }
@@ -341,7 +338,6 @@ button.cal-item:hover { text-decoration: underline; }
   .people-table tr:not(.pw-row) td:nth-child(3)::before { content: "Roll"; }
   .t-teams td:nth-child(2)::before { content: "Töötajaid"; }
 
-  .name-list li { font-size: 1rem; padding: 12px 2px; }
   .toast { bottom: 16px; width: calc(100% - 28px); text-align: center; }
 }
 @media (max-width: 640px) {
@@ -400,7 +396,6 @@ th, td { padding: 10px 10px; }
 .cal-legend { font-size: 0.9rem; }
 .sw { width: 18px; height: 18px; }
 
-.name-list li { font-size: 1rem; padding: 10px 2px; }
 .toast { padding: 12px 20px; font-size: 0.95rem; }
 
 @media (min-width: 641px) {

@@ -124,18 +124,17 @@
     "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
     "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
     "tunnid": { title: "Töötunnid", render: () => (isAdmin() ? renderHoursAdmin() : renderMyHours()) },
-    "kolleegid": { title: "Kolleegid", render: renderColleagues, employee: true },
   };
   // Managers have one calendar with a team picker; the team calendar page is for employees.
   const NAV_ADMIN = ["kalender", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
   // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
   const NAV_MORE = ["puhkus", "tunnid", "plaan", "tootajad"];
-  const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid", "kolleegid"];
+  const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const BELL_SVG = svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
   const MENU_SVG = svg('<path d="M4 6h16M4 12h16M4 18h16"/>');
-  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid", kolleegid: "Kolleegid" };
+  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid" };
   const ICONS = {
     kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     meeskond: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/>'),
@@ -144,7 +143,6 @@
     plaan: svg('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
     tootajad: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
     tunnid: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-    kolleegid: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
   };
 
   // For employees the team calendar is their only calendar, so it is just "Kalender".
@@ -1434,34 +1432,6 @@
   // Check for new notifications every minute, and when the app comes back to the screen.
   setInterval(() => { if (!document.hidden) loadNotifs(); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadNotifs(); });
-
-  /* ---------- colleagues (employees, names only) ---------- */
-
-  async function renderColleagues() {
-    await loadMe();
-    const today = todayStr();
-    const { data: away, error } = await sb.rpc("team_absences", { from_date: today, to_date: today });
-    if (error) throw error;
-    const awayIds = new Set(away.map((a) => a.user_id));
-    const people = Object.values(state.people).sort(byName);
-    const groups = brigadeList().map((b) => ({ title: b.name, list: people.filter((p) => p.brigade_id === b.id) }));
-    const managers = people.filter((p) => p.role === "admin" && !p.brigade_id);
-    const others = people.filter((p) => p.role !== "admin" && !p.brigade_id);
-    if (managers.length) groups.unshift({ title: "Juhid", list: managers });
-    if (others.length) groups.push({ title: "Meeskonnata", list: others });
-
-    main.innerHTML = `
-      <h1>Kolleegid</h1>
-      <p class="lead">Kõik töötajad meeskondade kaupa. Märge "Eemal" näitab, kes on täna puhkusel või muul põhjusel ära.</p>
-      ${groups.filter((g) => g.list.length).map((g) => `
-        <section class="people-group">
-          <h2>${esc(g.title)}${state.me.brigade_id && g.title === brigadeName(state.me.brigade_id) ? " (sinu meeskond)" : ""}</h2>
-          <ul class="name-list">
-            ${g.list.map((p) => `<li><span>${esc(p.full_name || "Nimi puudub")}${p.id === state.me.id ? " (sina)" : ""}</span>
-              ${awayIds.has(p.id) ? '<span class="status status-pending">Eemal</span>' : ""}</li>`).join("")}
-          </ul>
-        </section>`).join("")}`;
-  }
 
   /* ---------- employees and brigades (managers) ---------- */
 
