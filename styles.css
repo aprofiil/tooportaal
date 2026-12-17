@@ -653,3 +653,22 @@ body.sheet-open { overflow: hidden; }
   .bell { width: 40px; height: 40px; }
   .notif-panel { top: 56px; left: 8px; right: 8px; width: auto; max-height: calc(100vh - 56px - 90px); }
 }
+
+/* Bell in the phone bottom bar (header bell is used on computers) */
+.nav-bell-li { display: none; }
+@media (max-width: 640px) {
+  #bell { display: none; }
+  .nav-bell-li { display: block; flex: 1 1 0; min-width: 0; }
+  .nav-bell {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%;
+    min-height: 56px; padding: 6px 2px; border: 0; border-radius: 10px; background: none; cursor: pointer;
+    font: inherit; font-size: 0.68rem; font-weight: 700; color: #cfcfcf; position: relative;
+  }
+  .nav-bell[aria-expanded="true"] { color: #fff; }
+  .nav-bell[aria-expanded="true"] .nav-icon { background: var(--red); color: #fff; opacity: 1; }
+  .notif-panel { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); max-height: calc(100vh - 76px - 80px); }
+}
+@media (max-width: 640px) {
+  .mainnav ul:has(> li:nth-child(7)) a, .mainnav ul:has(> li:nth-child(7)) .nav-bell { font-size: 0.62rem; padding-left: 0; padding-right: 0; }
+  .mainnav ul:has(> li:nth-child(7)) .nav-icon { padding: 3px 10px; }
+}

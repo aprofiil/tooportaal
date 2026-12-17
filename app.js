@@ -118,8 +118,9 @@
   const NAV_ADMIN = ["kalender", "meeskond", "puhkus", "taotlused", "plaan", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "kolleegid"];
 
-  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", kolleegid: "Kolleegid" };
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const BELL_SVG = svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
+  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", kolleegid: "Kolleegid" };
   const ICONS = {
     kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     meeskond: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/>'),
@@ -129,6 +130,10 @@
     tootajad: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
     kolleegid: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
   };
+
+  // For employees the team calendar is their only calendar, so it is just "Kalender".
+  const titleOf = (k) => (k === "meeskond" && !isAdmin() ? "Kalender" : ROUTES[k].title);
+  const shortOf = (k) => (k === "meeskond" && !isAdmin() ? "Kalender" : SHORT[k]);
 
   const homeRoute = () => (isAdmin() ? "kalender" : "meeskond");
   const allowed = (r) => (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).includes(r);
@@ -147,8 +152,11 @@
     }
     const r = currentRoute();
     nav.innerHTML = "<ul>" + (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).map((k) =>
-      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span><span class="nav-long">${esc(ROUTES[k].title)}</span><span class="nav-short" aria-hidden="true">${esc(SHORT[k])}</span>${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
-    ).join("") + "</ul>";
+      `<li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span><span class="nav-long">${esc(titleOf(k))}</span><span class="nav-short" aria-hidden="true">${esc(shortOf(k))}</span>${k === "taotlused" && pending ? `<span class="nav-count" aria-label="${pending} ootel">${pending}</span>` : ""}</a></li>`
+    ).join("") + `<li class="nav-bell-li"><button type="button" class="nav-bell" data-bell aria-label="Teavitused" aria-expanded="${notifPanel ? "true" : "false"}">
+        <span class="nav-icon" aria-hidden="true">${BELL_SVG}</span><span class="nav-short" aria-hidden="true">Teated</span>
+        <span class="nav-count" data-bellcount hidden></span></button></li></ul>`;
+    updateBell();
     nav.hidden = false;
   }
 
@@ -157,7 +165,7 @@
     if (!state.session) return renderLogin();
     if (!state.me) return renderNoAccess();
     const r = currentRoute();
-    document.title = ROUTES[r].title + " | A-Profiil tööportaal";
+    document.title = titleOf(r) + " | A-Profiil tööportaal";
     renderNav();
     loadNotifs();
     try { await ROUTES[r].render(); }
@@ -661,7 +669,7 @@
         showBrigade = c.brigade;
       } else showBrigade = myBrigade;
       if (!showBrigade) {
-        main.innerHTML = `<h1>Meeskonna kalender</h1>
+        main.innerHTML = `<h1>${isAdmin() ? "Meeskonna kalender" : "Kalender"}</h1>
           <div class="empty">${isAdmin() ? 'Meeskondi pole veel. Lisa need lehel <a href="#/tootajad">Töötajad</a>.' : "Sind pole veel ühtegi meeskonda lisatud. Küsi juhilt."}</div>`;
         return;
       }
@@ -745,7 +753,7 @@
 
     main.innerHTML = `
       <div class="cal-top">
-        <h1>${mode === "team" ? "Meeskonna kalender" : "Kalender"}</h1>
+        <h1>${mode === "team" && isAdmin() ? "Meeskonna kalender" : "Kalender"}</h1>
         ${mode === "team" && isAdmin() ? `
           <label class="team-pick"><span class="sr-only">Meeskond</span>
             <select id="cal-brigade">
@@ -861,8 +869,6 @@
   /* ---------- notifications (bell in the header) ---------- */
 
   state.notifs = [];
-  const bell = document.getElementById("bell");
-  const bellCount = document.getElementById("bell-count");
   let notifPanel = null;
 
   async function loadNotifs() {
@@ -875,10 +881,11 @@
   }
 
   function updateBell() {
-    const n = state.notifs.filter((x) => !x.read_at).length;
-    bellCount.hidden = n === 0;
-    bellCount.textContent = n > 9 ? "9+" : String(n);
-    bell.setAttribute("aria-label", n ? `Teavitused, ${n} lugemata` : "Teavitused");
+    const n = (state.notifs || []).filter((x) => !x.read_at).length;
+    document.querySelectorAll("#bell-count, [data-bellcount]").forEach((c) => {
+      c.hidden = n === 0; c.textContent = n > 9 ? "9+" : String(n);
+    });
+    document.querySelectorAll("#bell, [data-bell]").forEach((b) => b.setAttribute("aria-label", n ? `Teavitused, ${n} lugemata` : "Teavitused"));
   }
 
   const NOTIF_ICON = { work_new: "work", request_new: "wait", request_approved: "ok", request_rejected: "no" };
@@ -933,18 +940,21 @@
     notifPanel.setAttribute("aria-label", "Teavitused");
     document.body.appendChild(notifPanel);
     drawNotifs();
-    bell.setAttribute("aria-expanded", "true");
+    document.querySelectorAll("#bell, [data-bell]").forEach((b) => b.setAttribute("aria-expanded", "true"));
     loadNotifs();
   }
 
   function closeNotifs() {
     if (notifPanel) { notifPanel.remove(); notifPanel = null; }
-    bell.setAttribute("aria-expanded", "false");
+    document.querySelectorAll("#bell, [data-bell]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   }
 
-  bell.addEventListener("click", (e) => { e.stopPropagation(); notifPanel ? closeNotifs() : openNotifs(); });
-  document.addEventListener("click", (e) => { if (notifPanel && !notifPanel.contains(e.target)) closeNotifs(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && notifPanel) { closeNotifs(); bell.focus(); } });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#bell, [data-bell]")) return;
+    e.stopPropagation(); notifPanel ? closeNotifs() : openNotifs();
+  }, true);
+  document.addEventListener("click", (e) => { if (notifPanel && !notifPanel.contains(e.target) && !e.target.closest("#bell, [data-bell]")) closeNotifs(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && notifPanel) closeNotifs(); });
   // Check for new notifications every minute, and when the app comes back to the screen.
   setInterval(() => { if (!document.hidden) loadNotifs(); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadNotifs(); });
