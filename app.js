@@ -58,7 +58,9 @@
     return `${all} ${all === 1 ? "päev" : "päeva"}, neist ${work} ${work === 1 ? "tööpäev" : "tööpäeva"}`;
   }
 
-  const KINDS = { vacation: "Puhkus", sick: "Haigusleht", unpaid: "Palgata puhkus", other: "Muu" };
+  // Options in the form, in this order. "sick" is kept only so older requests still show a name.
+  const KIND_OPTIONS = [["vacation", "Põhipuhkus"], ["unpaid", "Tasustamata puhkus"], ["day_off", "Vaba päev"], ["other", "Muu puudumine"]];
+  const KINDS = Object.assign(Object.fromEntries(KIND_OPTIONS), { sick: "Haigusleht" });
   const STATUS = { pending: "Ootel", approved: "Kinnitatud", rejected: "Tagasi lükatud" };
   const statusBadge = (s) => `<span class="status status-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 
@@ -81,6 +83,10 @@
     if (/not authorized/i.test(m)) return "Kutset ei saanud saata, sest e-kirjade saatmine pole veel seadistatud. Loo konto parooliga või seadista e-post (vaata juhendit).";
     if (/email rate limit/i.test(m)) return "Liiga palju e-kirju lühikese aja jooksul. Proovi tunni aja pärast uuesti.";
     if (/rate limit|too many/i.test(m)) return "Liiga palju katseid. Oota mõni minut ja proovi uuesti.";
+    if (/NOTE_REQUIRED/.test(m)) return "Kirjuta lisainfo juhtkonnale.";
+    if (/REASON_REQUIRED/.test(m)) return "Kirjuta muu puudumise põhjus.";
+    if (/CONFIRM_REQUIRED/.test(m)) return "Kinnita, et oled tingimustega tutvunud.";
+    if (/BAD_KIND/.test(m)) return "Vali puudumise liik.";
     if (/dates_in_order/i.test(m)) return "Lõppkuupäev ei saa olla enne alguskuupäeva.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Ühendus puudub. Kontrolli internetti ja proovi uuesti.";
     return "Midagi läks valesti. Proovi uuesti. (" + m + ")";
@@ -124,17 +130,18 @@
     "plaan": { title: "Tööplaan", render: renderPlan, admin: true },
     "tootajad": { title: "Töötajad", render: renderPeople, admin: true },
     "tunnid": { title: "Töötunnid", render: () => (isAdmin() ? renderHoursAdmin() : renderMyHours()) },
+    "minutunnid": { title: "Minu töötunnid", render: renderMyHours, admin: true },
   };
   // Managers have one calendar with a team picker; the team calendar page is for employees.
-  const NAV_ADMIN = ["kalender", "puhkus", "taotlused", "tunnid", "plaan", "tootajad"];
+  const NAV_ADMIN = ["kalender", "puhkus", "minutunnid", "taotlused", "tunnid", "plaan", "tootajad"];
   // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
-  const NAV_MORE = ["puhkus", "tunnid", "plaan", "tootajad"];
+  const NAV_MORE = ["puhkus", "minutunnid", "tunnid", "plaan", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const BELL_SVG = svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
   const MENU_SVG = svg('<path d="M4 6h16M4 12h16M4 18h16"/>');
-  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid" };
+  const SHORT = { kalender: "Kalender", meeskond: "Meeskond", puhkus: "Puhkus", taotlused: "Taotlused", plaan: "Tööplaan", tootajad: "Töötajad", tunnid: "Tunnid", minutunnid: "Minu tunnid" };
   const ICONS = {
     kalender: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     meeskond: svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 1.8 6 5.5"/>'),
@@ -143,6 +150,7 @@
     plaan: svg('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
     tootajad: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
     tunnid: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    minutunnid: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   };
 
   // For employees the team calendar is their only calendar, so it is just "Kalender".
@@ -695,18 +703,30 @@
     if (error) throw error;
     main.innerHTML = `
       <h1>Minu puhkused</h1>
-      <p class="lead">Taotle siin puhkust või teavita haiguslehest. Juht vaatab taotluse üle ja sa näed otsust allpool.</p>
+      <div class="rules-note">
+        <p>Planeeritud vaba päeva või puhkuse taotlus tuleb esitada vähemalt <strong>14 kalendripäeva</strong> enne soovitud puudumise algust.</p>
+        <p>Lühema etteteatamisajaga taotlusi käsitletakse erandkorras ja kokkuleppel juhtkonnaga.</p>
+        <p>Taotluse esitamine ei tähenda automaatset kinnitamist. Palun oota juhtkonna otsust.</p>
+      </div>
       <form class="panel" id="to-form" novalidate>
         <h2>Uus taotlus</h2>
+        <p class="muted req-legend">Tärniga <span class="req">*</span> väljad on kohustuslikud.</p>
         <div class="form-grid">
-          <div class="field"><label for="to-kind">Liik</label>
-            <select id="to-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
-          <div class="field"><label for="to-start">Alates</label><input id="to-start" name="start_date" type="date" required></div>
-          <div class="field"><label for="to-end">Kuni (kaasa arvatud)</label><input id="to-end" name="end_date" type="date" required></div>
-          <div class="field wide"><label for="to-note">Lisainfo juhile</label>
-            <textarea id="to-note" name="note" placeholder="Ei ole kohustuslik"></textarea></div>
+          <div class="field wide"><label for="to-kind">Puudumise liik <span class="req">*</span></label>
+            <select id="to-kind" name="kind" required>
+              <option value="">Vali liik</option>
+              ${KIND_OPTIONS.map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}
+            </select></div>
+          <div class="field wide" id="to-other-field" hidden><label for="to-other">Muu puudumise põhjus <span class="req">*</span></label>
+            <textarea id="to-other" name="other_reason" placeholder="Kirjuta, mis puudumisega on tegu"></textarea></div>
+          <div class="field"><label for="to-start">Alates <span class="req">*</span></label><input id="to-start" name="start_date" type="date" required></div>
+          <div class="field"><label for="to-end">Kuni (kaasa arvatud) <span class="req">*</span></label><input id="to-end" name="end_date" type="date" required></div>
+          <div class="field wide"><label for="to-note">Lisainfo juhtkonnale <span class="req">*</span></label>
+            <textarea id="to-note" name="note" required placeholder="Näiteks: puhkuse põhjus, kes asendab, kas oled telefoni teel kättesaadav"></textarea></div>
         </div>
         <div class="days-preview" id="to-days" aria-live="polite"></div>
+        <label class="confirm-box"><input type="checkbox" id="to-confirm" name="confirm" required>
+          <span>Kinnitan, et taotlus saadetakse juhtkonnale ja et planeeritud puudumise taotlus tuleb esitada vähemalt 14 kalendripäeva enne puudumise algust. <span class="req">*</span></span></label>
         <div class="form-msg" hidden></div>
         <div class="actions"><button class="btn" type="submit">Saada taotlus</button></div>
       </form>
@@ -721,6 +741,7 @@
               </div>
               ${statusBadge(r.status)}
             </div>
+            ${r.other_reason ? `<p><strong>Põhjus:</strong> ${esc(r.other_reason)}</p>` : ""}
             ${r.note ? `<p><strong>Minu märkus:</strong> ${esc(r.note)}</p>` : ""}
             ${r.decision_note ? `<p><strong>Juhi kommentaar:</strong> ${esc(r.decision_note)}</p>` : ""}
             ${r.status === "pending" ? `<div class="actions"><button class="btn btn-secondary btn-small" data-cancel="${esc(r.id)}">Tühista taotlus</button></div>` : ""}
@@ -729,17 +750,33 @@
 
     const f = main.querySelector("#to-form");
     const s = f.querySelector("#to-start"), en = f.querySelector("#to-end"), out = f.querySelector("#to-days");
+    const kindSel = f.querySelector("#to-kind"), otherField = f.querySelector("#to-other-field");
+    kindSel.addEventListener("change", () => {
+      otherField.hidden = kindSel.value !== "other";
+      if (!otherField.hidden) f.querySelector("#to-other").focus();
+    });
+    const minDate = new Date(Date.now() + 14 * 864e5).toLocaleDateString("sv-SE");
     const upd = () => {
       if (s.value && !en.value) en.value = s.value;
-      out.textContent = s.value && en.value && en.value >= s.value ? "Kokku: " + daysText(s.value, en.value) : "";
+      const ok = s.value && en.value && en.value >= s.value;
+      out.innerHTML = ok ? "Kokku: " + esc(daysText(s.value, en.value))
+        + (s.value < minDate ? '<br><span class="late-note">Algus on vähem kui 14 päeva pärast. Taotlust käsitletakse erandkorras.</span>' : "") : "";
     };
     s.addEventListener("change", upd); en.addEventListener("change", upd);
     f.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(f);
-      if (!d.start_date || !d.end_date) return showError(f, { message: "Vali algus- ja lõppkuupäev." });
+      const bad = (msg, el) => { showError(f, { message: msg }); if (el) el.focus(); };
+      if (!d.kind) return bad("Vali puudumise liik.", kindSel);
+      if (d.kind === "other" && !d.other_reason) return bad("Kirjuta muu puudumise põhjus.", f.querySelector("#to-other"));
+      if (!d.start_date || !d.end_date) return bad("Vali algus- ja lõppkuupäev.", d.start_date ? en : s);
       if (d.end_date < d.start_date) return showError(f, { message: "dates_in_order" });
+      if (!d.note) return bad("Kirjuta lisainfo juhtkonnale.", f.querySelector("#to-note"));
+      if (!f.querySelector("#to-confirm").checked) return bad("Kinnita, et oled tingimustega tutvunud.", f.querySelector("#to-confirm"));
       busy(f.querySelector("button[type=submit]"), async () => {
-        const { error } = await sb.from("time_off_requests").insert({ kind: d.kind, start_date: d.start_date, end_date: d.end_date, note: d.note });
+        const { error } = await sb.from("time_off_requests").insert({
+          kind: d.kind, start_date: d.start_date, end_date: d.end_date, note: d.note,
+          other_reason: d.kind === "other" ? d.other_reason : "", confirmed_at: new Date().toISOString(),
+        });
         if (error) return showError(f, error);
         toast("Taotlus on saadetud juhile."); renderMyTimeOff();
       });
@@ -780,6 +817,7 @@
               </div>
               ${statusBadge(r.status)}
             </div>
+            ${r.other_reason ? `<p><strong>Põhjus:</strong> ${esc(r.other_reason)}</p>` : ""}
             ${r.note ? `<p><strong>Töötaja märkus:</strong> ${esc(r.note)}</p>` : ""}
             <div class="field" style="margin-top:14px"><label for="dn-${esc(r.id)}">Kommentaar töötajale</label>
               <input id="dn-${esc(r.id)}" name="decision_note" placeholder="Ei ole kohustuslik"></div>
@@ -1089,7 +1127,7 @@
     const inMonth = todayStr() >= from && todayStr() <= to;
 
     main.innerHTML = `
-      <h1>Töötunnid</h1>
+      <h1>${isAdmin() ? "Minu töötunnid" : "Töötunnid"}</h1>
       <div class="hours-total card">
         ${monthBar(c)}
         <div class="total-big"><span>${fmtH(total)}</span><small>kokku, ${daysWord(rows.length)}</small></div>
