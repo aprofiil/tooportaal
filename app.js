@@ -133,9 +133,9 @@
     "minutunnid": { title: "Minu töötunnid", render: renderMyHours, admin: true },
   };
   // Managers have one calendar with a team picker; the team calendar page is for employees.
-  const NAV_ADMIN = ["kalender", "puhkus", "minutunnid", "taotlused", "tunnid", "plaan", "tootajad"];
+  const NAV_ADMIN = ["kalender", "plaan", "puhkus", "minutunnid", "taotlused", "tunnid", "tootajad"];
   // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
-  const NAV_MORE = ["puhkus", "minutunnid", "tunnid", "plaan", "tootajad"];
+  const NAV_MORE = ["puhkus", "minutunnid", "tunnid", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
