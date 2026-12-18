@@ -135,7 +135,7 @@
   // Managers have one calendar with a team picker; the team calendar page is for employees.
   const NAV_ADMIN = ["kalender", "plaan", "puhkus", "minutunnid", "taotlused", "tunnid", "tootajad"];
   // On phones the managers' bottom bar keeps the daily pages; these go under "Menüü".
-  const NAV_MORE = ["puhkus", "minutunnid", "tunnid", "tootajad"];
+  const NAV_MORE = ["taotlused", "puhkus", "minutunnid", "tunnid", "tootajad"];
   const NAV_EMPLOYEE = ["meeskond", "puhkus", "tunnid"];
 
   const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -172,6 +172,7 @@
       const { count } = await sb.from("time_off_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
       pending = count || 0;
     }
+    state.pending = pending;
     const r = currentRoute();
     const more = isAdmin() ? NAV_MORE : [];
     nav.innerHTML = "<ul>" + (isAdmin() ? NAV_ADMIN : NAV_EMPLOYEE).map((k) =>
@@ -180,7 +181,7 @@
         <span class="nav-icon" aria-hidden="true">${BELL_SVG}</span><span class="nav-short" aria-hidden="true">Teated</span>
         <span class="nav-count" data-bellcount hidden></span></button></li>${more.length ? `
       <li class="nav-menu-li"><button type="button" class="nav-bell nav-menu-btn${more.includes(r) ? " is-here" : ""}" data-navmenu aria-expanded="${navMenu ? "true" : "false"}" aria-label="Menüü">
-        <span class="nav-icon" aria-hidden="true">${MENU_SVG}</span><span class="nav-short" aria-hidden="true">Menüü</span></button></li>` : ""}</ul>`;
+        <span class="nav-icon" aria-hidden="true">${MENU_SVG}</span><span class="nav-short" aria-hidden="true">Menüü</span>${pending ? `<span class="nav-count" aria-label="${pending} ootel taotlust">${pending}</span>` : ""}</button></li>` : ""}</ul>`;
     updateBell();
     nav.hidden = false;
   }
@@ -1391,7 +1392,7 @@
     navMenu.setAttribute("aria-label", "Menüü");
     navMenu.innerHTML = `<div class="notif-head"><h2>Menüü</h2></div>
       <ul class="nav-panel-list">${NAV_MORE.map((k) => `
-        <li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span>${esc(titleOf(k))}</a></li>`).join("")}
+        <li><a href="#/${k}"${k === r ? ' aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${ICONS[k]}</span>${esc(titleOf(k))}${k === "taotlused" && state.pending ? `<span class="menu-count">${state.pending} ootel</span>` : ""}</a></li>`).join("")}
       </ul>`;
     document.body.appendChild(navMenu);
     document.querySelectorAll("[data-navmenu]").forEach((b) => b.setAttribute("aria-expanded", "true"));
