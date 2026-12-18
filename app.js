@@ -365,13 +365,12 @@
 
   async function renderPlan() {
     const p = state.plan;
-    let q = sb.from("work_items").select("*, work_comments(*)").order("work_date").order("start_time", { nullsFirst: true });
+    let q = sb.from("work_items").select(WORK_SELECT).order("work_date").order("start_time", { nullsFirst: true });
     if (!p.past) q = q.gte("work_date", todayStr());
     else q = q.gte("work_date", new Date(Date.now() - 1000 * 60 * 60 * 24 * 90).toLocaleDateString("sv-SE"));
-    if (p.brigade === "none") q = q.is("brigade_id", null);
-    else if (p.brigade) q = q.eq("brigade_id", p.brigade);
-    const { data: items, error } = await q;
+    const { data: all, error } = await q;
     if (error) throw error;
+    const items = all.filter((it) => !p.brigade || (p.brigade === "none" ? teamsOf(it).length === 0 : teamsOf(it).includes(p.brigade)));
 
     const groups = {};
     items.forEach((it) => { (groups[it.work_date] = groups[it.work_date] || []).push(it); });
@@ -383,7 +382,7 @@
         <h1>Tööplaan</h1>
         ${!p.adding ? `<button class="btn" data-act="add">Lisa uus töö</button>` : ""}
       </div>
-      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali meeskond, siis näeb selle meeskonna töötaja tööd oma kalendris.</p>
+      <p class="lead">Lisa tööd koos kliendi andmete, kuupäeva ja kellaajaga. Vali üks või mitu meeskonda, siis näevad nende töötajad tööd oma kalendris. Lisa vajadusel pilte või faile.</p>
       ${p.adding ? workForm(null) : ""}
       <div class="toolbar">
         <div class="field inline-field"><label for="plan-brigade">Näita</label>
@@ -405,9 +404,104 @@
     bindPlan();
   }
 
+  // A job's teams (a job can have several). Older jobs may only have brigade_id.
+  const WORK_SELECT = "*, work_comments(*), work_item_teams(brigade_id), work_files(*)";
+  function teamsOf(it) {
+    const ids = (it.work_item_teams || []).map((t) => t.brigade_id);
+    if (!ids.length && it.brigade_id) ids.push(it.brigade_id);
+    return ids.filter((id) => state.brigades[id]).sort((a, b) => brigadeName(a).localeCompare(brigadeName(b), "et"));
+  }
+  const teamNames = (it) => teamsOf(it).map(brigadeName).join(", ");
+
+  // Time as two lists (hour, minute). Phones show their normal list or wheel, not a clock face.
+  function timeField(id, value, label, required) {
+    const [h, m] = (value ? fmtTime(value) : ":").split(":");
+    const mins = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
+    if (m && !mins.includes(m)) mins.push(m), mins.sort();
+    return `<div class="time-pick" id="${id}" data-required="${required ? 1 : ""}">
+      <select aria-label="${esc(label)}: tund" data-part="h"><option value="">--</option>
+        ${Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((x) => `<option ${x === h ? "selected" : ""}>${x}</option>`).join("")}
+      </select><span aria-hidden="true">:</span>
+      <select aria-label="${esc(label)}: minut" data-part="m"><option value="">--</option>
+        ${mins.map((x) => `<option ${x === m ? "selected" : ""}>${x}</option>`).join("")}
+      </select></div>`;
+  }
+  function timeOf(el) {
+    if (!el) return "";
+    const h = el.querySelector('[data-part="h"]').value, m = el.querySelector('[data-part="m"]').value;
+    if (!h) return "";
+    return h + ":" + (m || "00");
+  }
+  // Choosing an hour fills in ":00" so one tap is enough for whole hours.
+  function bindTimeFields(root, onChange) {
+    root.querySelectorAll(".time-pick").forEach((tp) => {
+      const hs = tp.querySelector('[data-part="h"]'), ms = tp.querySelector('[data-part="m"]');
+      hs.addEventListener("change", () => { if (hs.value && !ms.value) ms.value = "00"; if (!hs.value) ms.value = ""; onChange && onChange(); });
+      ms.addEventListener("change", () => { if (ms.value && !hs.value) hs.value = "08"; onChange && onChange(); });
+    });
+  }
+
+  // Files and pictures on a job.
+  const FILE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>';
+  const CLIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
+  const isImage = (f) => /^image\//.test(f.mime || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name || "");
+  const fmtSize = (n) => n > 1048576 ? (n / 1048576).toLocaleString("et-EE", { maximumFractionDigits: 1 }) + " MB" : Math.max(1, Math.round(n / 1024)) + " kB";
+  const MAX_FILE = 25 * 1024 * 1024;
+
+  function filesBlock(it, canEdit) {
+    const files = (it.work_files || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const imgs = files.filter(isImage), docs = files.filter((f) => !isImage(f));
+    if (!files.length && !canEdit) return "";
+    return `<div class="files" data-files="${esc(it.id)}">
+      <h3>Pildid ja failid${files.length ? " (" + files.length + ")" : ""}</h3>
+      ${imgs.length ? `<div class="file-grid">${imgs.map((f) => `
+        <figure class="file-thumb">
+          <a data-path="${esc(f.path)}" target="_blank" rel="noopener" aria-label="Ava pilt ${esc(f.name)}"><img data-path="${esc(f.path)}" alt="${esc(f.name)}"></a>
+          ${canEdit ? `<button type="button" class="file-del" data-delfile="${esc(f.id)}" data-path="${esc(f.path)}" aria-label="Kustuta ${esc(f.name)}">&times;</button>` : ""}
+        </figure>`).join("")}</div>` : ""}
+      ${docs.length ? `<ul class="file-list">${docs.map((f) => `
+        <li><a data-path="${esc(f.path)}" download="${esc(f.name)}" target="_blank" rel="noopener">${FILE_ICON}<span>${esc(f.name)}</span><small>${esc(fmtSize(f.size))}</small></a>
+          ${canEdit ? `<button type="button" class="plain-link" data-delfile="${esc(f.id)}" data-path="${esc(f.path)}">Kustuta</button>` : ""}</li>`).join("")}</ul>` : ""}
+      ${!files.length ? '<p class="muted" style="margin:0 0 8px">Pilte ega faile pole lisatud.</p>' : ""}
+      ${canEdit ? `<label class="btn btn-secondary btn-small file-add">Lisa pilt või fail
+          <input type="file" multiple data-addfiles="${esc(it.id)}" hidden></label>` : ""}
+    </div>`;
+  }
+
+  // Files are private: fill in short-lived links after the page is drawn.
+  async function hydrateFiles(root) {
+    const els = [...root.querySelectorAll("[data-path]")].filter((e) => e.tagName === "IMG" || e.tagName === "A");
+    const paths = [...new Set(els.map((e) => e.dataset.path))];
+    if (!paths.length) return;
+    const { data } = await sb.storage.from("work-files").createSignedUrls(paths, 60 * 60);
+    const url = {}; (data || []).forEach((d) => { if (d.signedUrl) url[d.path] = d.signedUrl; });
+    els.forEach((e) => { const u = url[e.dataset.path]; if (!u) return; if (e.tagName === "IMG") e.src = u; else e.href = u; });
+  }
+
+  async function uploadFiles(workId, files) {
+    let done = 0;
+    for (const file of files) {
+      if (file.size > MAX_FILE) { toast(`${file.name} on liiga suur (üle 25 MB).`); continue; }
+      const safe = file.name.normalize("NFKD").replace(/[^\w.\-]+/g, "_").slice(-80) || "fail";
+      const path = `${workId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+      const up = await sb.storage.from("work-files").upload(path, file, { contentType: file.type || "application/octet-stream" });
+      if (up.error) { toast(`${file.name}: ${friendlyError(up.error)}`); continue; }
+      const { error } = await sb.from("work_files").insert({ work_item_id: workId, path, name: file.name, mime: file.type || "", size: file.size });
+      if (error) { await sb.storage.from("work-files").remove([path]); toast(friendlyError(error)); continue; }
+      done++;
+    }
+    return done;
+  }
+
+  async function deleteFile(id, path) {
+    await sb.storage.from("work-files").remove([path]);
+    const { error } = await sb.from("work_files").delete().eq("id", id);
+    if (error) throw error;
+  }
+
   function workInfoRows(it) {
     const rows = [];
-    rows.push(["Meeskond", it.brigade_id ? esc(brigadeName(it.brigade_id)) : "Määramata"]);
+    rows.push([teamsOf(it).length > 1 ? "Meeskonnad" : "Meeskond", teamsOf(it).length ? esc(teamNames(it)) : "Määramata"]);
     if (it.assigned_to) rows.push(["Vastutaja", esc(personName(it.assigned_to))]);
     if (it.client_name) rows.push(["Klient", esc(it.client_name)]);
     if (it.client_phone) rows.push(["Telefon", `<a href="tel:${esc(it.client_phone.replace(/\s/g, ""))}">${esc(it.client_phone)}</a>`]);
@@ -431,7 +525,8 @@
           <span class="fold-time">${it.start_time ? esc(fmtTime(it.start_time)) + (it.end_time ? "<br>" + esc(fmtTime(it.end_time)) : "") : "Aeg<br>lahtine"}</span>
           <span class="fold-main"><strong>${esc(it.title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
           <span class="fold-meta">
-            ${it.brigade_id ? `<span class="pill">${esc(brigadeName(it.brigade_id))}</span>` : ""}
+            ${teamsOf(it).length === 1 ? `<span class="pill">${esc(teamNames(it))}</span>` : teamsOf(it).length > 1 ? `<span class="pill">${teamsOf(it).length} meeskonda</span>` : ""}
+            ${(it.work_files || []).length ? `<span class="count" aria-label="${it.work_files.length} faili">${CLIP}${it.work_files.length}</span>` : ""}
             ${comments.length ? `<span class="count" aria-label="${comments.length} kommentaari">${BUBBLE}${comments.length}</span>` : ""}
           </span>
           ${CHEVRON}
@@ -443,6 +538,7 @@
         <div class="work-time" style="margin-top:12px">${esc(workTime(it))}</div>
         ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
+        ${filesBlock(it, true)}
         <div class="comments">
           <h3>Kommentaarid (${comments.length})</h3>
           ${comments.map((c) => `
@@ -462,7 +558,8 @@
   }
 
   function workForm(it) {
-    const v = it || { work_date: todayStr(), start_time: "", end_time: "", title: "", client_name: "", client_phone: "", client_email: "", address: "", details: "", assigned_to: "", brigade_id: state.plan.brigade && state.plan.brigade !== "none" ? state.plan.brigade : "" };
+    const v = it || { work_date: todayStr(), start_time: "", end_time: "", title: "", client_name: "", client_phone: "", client_email: "", address: "", details: "", assigned_to: "" };
+    const chosen = it ? teamsOf(it) : (state.plan.brigade && state.plan.brigade !== "none" ? [state.plan.brigade] : []);
     const people = Object.values(state.people).sort(byName);
     return `
       <form class="panel" id="work-form" data-id="${it ? esc(it.id) : ""}" novalidate>
@@ -472,14 +569,13 @@
             <input id="wf-title" name="title" value="${esc(v.title)}" required placeholder="Näiteks: talveaia mõõtmine"></div>
           <div class="field"><label for="wf-date">Kuupäev</label>
             <input id="wf-date" name="work_date" type="date" value="${esc(v.work_date)}" required></div>
-          <div class="field"><label for="wf-start">Algus</label>
-            <input id="wf-start" name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
-          <div class="field"><label for="wf-end">Lõpp</label>
-            <input id="wf-end" name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
-          <div class="field"><label for="wf-brigade">Meeskond</label>
-            <select id="wf-brigade" name="brigade_id"><option value="">Määramata</option>
-              ${brigadeList().map((b) => `<option value="${esc(b.id)}" ${b.id === v.brigade_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
-            </select></div>
+          <div class="field"><span class="label">Algus</span>${timeField("wf-start", v.start_time, "Algus")}</div>
+          <div class="field"><span class="label">Lõpp</span>${timeField("wf-end", v.end_time, "Lõpp")}</div>
+          <fieldset class="field wide team-checks"><legend class="label">Meeskonnad</legend>
+            ${brigadeList().length ? brigadeList().map((b) => `<label class="check-chip"><input type="checkbox" name="teams" value="${esc(b.id)}" ${chosen.includes(b.id) ? "checked" : ""}><span>${esc(b.name)}</span></label>`).join("")
+              : '<span class="hint">Meeskondi pole veel. Lisa need lehel <a href="#/tootajad">Töötajad</a>.</span>'}
+            <span class="hint">Vali üks või mitu. Kui ühtegi ei vali, näevad tööd juhid ja meeskonnata töötajad.</span>
+          </fieldset>
           <div class="field"><label for="wf-who">Vastutaja</label>
             <select id="wf-who" name="assigned_to"><option value="">Määramata</option>
               ${people.map((p) => `<option value="${esc(p.id)}" ${p.id === v.assigned_to ? "selected" : ""}>${esc(p.full_name || p.email)}</option>`).join("")}
@@ -494,6 +590,9 @@
             <input id="wf-addr" name="address" value="${esc(v.address)}"></div>
           <div class="field wide"><label for="wf-details">Märkused</label>
             <textarea id="wf-details" name="details">${esc(v.details)}</textarea></div>
+          <div class="field wide"><label for="wf-files">Pildid ja failid</label>
+            <input id="wf-files" type="file" multiple>
+            <span class="hint">Näiteks foto objektist, joonis või PDF. Kuni 25 MB faili kohta.${it && (it.work_files || []).length ? " Olemasolevad failid jäävad alles." : ""}</span></div>
         </div>
         <div class="form-msg" hidden></div>
         <div class="actions">
@@ -519,7 +618,9 @@
         if (act === "cancel") { state.plan.adding = false; state.plan.editing = null; renderPlan(); }
         if (act === "edit") { state.plan.editing = el.dataset.id; state.plan.adding = false; await renderPlan(); main.querySelector("#wf-title").focus(); }
         if (act === "del") {
-          if (!confirm("Kas kustutada see töö koos kommentaaridega? Seda ei saa tagasi võtta.")) return;
+          if (!confirm("Kas kustutada see töö koos kommentaaride, piltide ja failidega? Seda ei saa tagasi võtta.")) return;
+          const { data: fl } = await sb.from("work_files").select("path").eq("work_item_id", el.dataset.id);
+          if (fl && fl.length) await sb.storage.from("work-files").remove(fl.map((f) => f.path));
           const { error } = await sb.from("work_items").delete().eq("id", el.dataset.id);
           if (error) return toast(friendlyError(error));
           toast("Töö on kustutatud."); renderPlan();
@@ -534,24 +635,46 @@
     });
 
     const wf = main.querySelector("#work-form");
+    if (wf) bindTimeFields(wf);
     if (wf) wf.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(wf);
+      delete d.teams;
+      d.start_time = timeOf(wf.querySelector("#wf-start"));
+      d.end_time = timeOf(wf.querySelector("#wf-end"));
+      const teams = [...wf.querySelectorAll('input[name="teams"]:checked')].map((c) => c.value);
+      const files = [...wf.querySelector("#wf-files").files];
       if (!d.title) return showError(wf, { message: "Sisesta töö nimetus." }), wf.querySelector("#wf-title").focus();
       if (!d.work_date) return showError(wf, { message: "Vali kuupäev." });
       if (d.start_time && d.end_time && d.end_time < d.start_time) return showError(wf, { message: "Lõpuaeg ei saa olla enne algusaega." });
-      d.start_time = d.start_time || null; d.end_time = d.end_time || null;
-      d.assigned_to = d.assigned_to || null; d.brigade_id = d.brigade_id || null;
       busy(wf.querySelector("button[type=submit]"), async () => {
         const id = wf.dataset.id;
-        const { error } = id ? await sb.from("work_items").update(d).eq("id", id) : await sb.from("work_items").insert(d);
+        const { data: wid, error } = await sb.rpc("save_work", { p_id: id || null, p_data: d, p_teams: teams });
         if (error) return showError(wf, error);
+        let up = 0;
+        if (files.length) { toast("Laadin faile üles..."); up = await uploadFiles(wid, files); }
         state.plan.adding = false; state.plan.editing = null;
-        if (id) state.plan.open.add(id);
-        toast(id ? "Muudatused on salvestatud." : "Töö on lisatud tööplaani.");
+        state.plan.open.add(wid);
+        toast((id ? "Muudatused on salvestatud." : "Töö on lisatud tööplaani.") + (up ? ` Lisatud ${up} ${up === 1 ? "fail" : "faili"}.` : ""));
         if (d.work_date < todayStr()) state.plan.past = true;
         renderPlan();
       });
     });
+
+    hydrateFiles(main);
+    main.querySelectorAll("[data-addfiles]").forEach((inp) => inp.addEventListener("change", async () => {
+      const files = [...inp.files]; if (!files.length) return;
+      toast("Laadin faile üles...");
+      const n = await uploadFiles(inp.dataset.addfiles, files);
+      if (n) toast(`Lisatud ${n} ${n === 1 ? "fail" : "faili"}.`);
+      state.plan.open.add(inp.dataset.addfiles); renderPlan();
+    }));
+    main.querySelectorAll("[data-delfile]").forEach((b) => b.addEventListener("click", async (e) => {
+      e.preventDefault();
+      if (!confirm("Kas kustutada see fail? Seda ei saa tagasi võtta.")) return;
+      try { await deleteFile(b.dataset.delfile, b.dataset.path); toast("Fail on kustutatud."); }
+      catch (err) { return toast(friendlyError(err)); }
+      renderPlan();
+    }));
 
     main.querySelectorAll(".comment-form").forEach((f) => f.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(f);
@@ -731,14 +854,14 @@
     const first = new Date(c.y, c.m, 1), last = new Date(c.y, c.m + 1, 0);
     const from = ymd(first), to = ymd(last);
 
-    let workQ = sb.from("work_items").select("*").gte("work_date", from).lte("work_date", to).order("start_time", { nullsFirst: true });
-    if (showBrigade) workQ = workQ.eq("brigade_id", showBrigade);
+    const workQ = sb.from("work_items").select("*, work_item_teams(brigade_id)").gte("work_date", from).lte("work_date", to).order("start_time", { nullsFirst: true });
     // Managers see type and pending requests; employees only see who is away.
     const awayQ = isAdmin()
       ? sb.from("time_off_requests").select("id, user_id, start_date, end_date, kind, status").in("status", ["approved", "pending"]).lte("start_date", to).gte("end_date", from)
       : sb.rpc("team_absences", { from_date: from, to_date: to });
     const [work, away] = await Promise.all([workQ, awayQ]);
     if (work.error) throw work.error;
+    if (showBrigade) work.data = work.data.filter((w) => teamsOf(w).includes(showBrigade));
     if (away.error) throw away.error;
 
     const awayRows = away.data.filter((a) => !showBrigade || (state.people[a.user_id] && state.people[a.user_id].brigade_id === showBrigade));
@@ -793,7 +916,7 @@
         ${dayList.length === 0 ? '<p class="agenda-empty">Sel päeval pole töid ega puhkusi.</p>' : dayList.map((e) => {
           if (e.type === "work") {
             const w = e.w;
-            const sub = [w.client_name, w.address, !showBrigade && w.brigade_id ? brigadeName(w.brigade_id) : ""].filter(Boolean).join(" · ");
+            const sub = [w.client_name, w.address, !showBrigade ? teamNames(w) : ""].filter(Boolean).join(" · ");
             return `<button type="button" class="agenda-item agenda-work" data-work="${esc(w.id)}">
               <span class="agenda-time">${w.start_time ? esc(fmtTime(w.start_time)) + (w.end_time ? "<br>" + esc(fmtTime(w.end_time)) : "") : "Aeg<br>lahtine"}</span>
               <span class="agenda-main"><strong>${esc(w.title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
@@ -857,7 +980,7 @@
   /* ---------- job details sheet (calendar) ---------- */
 
   async function openWork(id, onChange) {
-    const { data: it, error } = await sb.from("work_items").select("*, work_comments(*)").eq("id", id).single();
+    const { data: it, error } = await sb.from("work_items").select(WORK_SELECT).eq("id", id).single();
     if (error) return toast(friendlyError(error));
     closeSheet();
     const comments = (it.work_comments || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -875,6 +998,7 @@
         </div>
         ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
+        ${filesBlock(it, false)}
         ${isAdmin() ? `<p><a class="plain-link" href="#/plaan" data-close>Muuda tööplaanis</a></p>` : ""}
         <div class="comments">
           <h3>Kommentaarid (${comments.length})</h3>
@@ -892,6 +1016,7 @@
         </div>
       </div>`;
     document.body.appendChild(wrap);
+    hydrateFiles(wrap);
     document.body.classList.add("sheet-open");
     const sheet = wrap.querySelector(".sheet");
     requestAnimationFrame(() => wrap.classList.add("is-open"));
@@ -974,10 +1099,8 @@
         <div class="field"><label for="h-date">Kuupäev</label>
           <input id="h-date" name="work_date" type="date" value="${esc(ed ? ed.work_date : (inMonth ? todayStr() : from))}" required></div>
         <div class="hours-row">
-          <div class="field"><label for="h-start">Algus</label>
-            <input id="h-start" name="start_time" type="time" step="900" value="${ed && ed.start_time ? esc(fmtTime(ed.start_time)) : ""}" required></div>
-          <div class="field"><label for="h-end">Lõpp</label>
-            <input id="h-end" name="end_time" type="time" step="900" value="${ed && ed.end_time ? esc(fmtTime(ed.end_time)) : ""}" required></div>
+          <div class="field"><span class="label">Algus</span>${timeField("h-start", ed && ed.start_time, "Algus", true)}</div>
+          <div class="field"><span class="label">Lõpp</span>${timeField("h-end", ed && ed.end_time, "Lõpp", true)}</div>
         </div>
         <div class="span-preview" id="h-span" aria-live="polite"></div>
         <div class="field" style="margin-top:12px"><label for="h-note">Märkus <span class="muted">(ei ole kohustuslik)</span></label>
@@ -1006,19 +1129,21 @@
 
     const f = main.querySelector("#h-form"), hs = f.querySelector("#h-start"), he = f.querySelector("#h-end"), out = f.querySelector("#h-span");
     const showSpan = () => {
-      const h = spanHours(hs.value, he.value);
-      out.innerHTML = hs.value && he.value && hs.value !== he.value
-        ? `Kokku: <strong>${fmtH(h)}</strong>${he.value < hs.value ? " (üle südaöö)" : ""}` : "";
+      const a = timeOf(hs), b = timeOf(he);
+      const h = spanHours(a, b);
+      out.innerHTML = a && b && a !== b
+        ? `Kokku: <strong>${fmtH(h)}</strong>${b < a ? " (üle südaöö)" : ""}` : "";
     };
-    hs.addEventListener("input", showSpan); he.addEventListener("input", showSpan); showSpan();
+    bindTimeFields(f, showSpan); showSpan();
     bindMonth(c, () => { c.edit = null; renderMyHours(); });
     const cancel = f.querySelector("[data-cancel]");
     if (cancel) cancel.addEventListener("click", () => { c.edit = null; renderMyHours(); });
     f.addEventListener("submit", (e) => {
       e.preventDefault(); const d = formData(f);
+      d.start_time = timeOf(hs); d.end_time = timeOf(he);
       if (!d.work_date) return showError(f, { message: "Vali kuupäev." });
-      if (!d.start_time || !d.end_time) return showError(f, { message: "Vali, mis kellast mis kellani töötasid." }), (d.start_time ? he : hs).focus();
-      if (d.start_time === d.end_time) return showError(f, { message: "Algus ja lõpp ei saa olla sama kellaaeg." }), he.focus();
+      if (!d.start_time || !d.end_time) return showError(f, { message: "Vali, mis kellast mis kellani töötasid." }), (d.start_time ? he : hs).querySelector("select").focus();
+      if (d.start_time === d.end_time) return showError(f, { message: "Algus ja lõpp ei saa olla sama kellaaeg." }), he.querySelector("select").focus();
       const h = spanHours(d.start_time, d.end_time);
       busy(f.querySelector("button[type=submit]"), async () => {
         const row = { user_id: state.me.id, work_date: d.work_date, start_time: d.start_time, end_time: d.end_time, hours: h, note: d.note || "" };
@@ -1032,7 +1157,7 @@
       });
     });
     main.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", async () => {
-      c.edit = b.dataset.edit; await renderMyHours(); main.querySelector("#h-start").focus();
+      c.edit = b.dataset.edit; await renderMyHours(); main.querySelector("#h-start select").focus();
     }));
     main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       if (!confirm("Kas kustutada need tunnid?")) return;
