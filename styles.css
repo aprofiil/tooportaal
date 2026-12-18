@@ -863,3 +863,13 @@ body { min-height: 100vh; min-height: 100dvh; }
   .mainnav { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
   .mainnav::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 60px; background: var(--dark); }
 }
+
+/* Installed app top: the dark header runs up behind the clock and battery (white text there),
+   and its logo and "Logi välja" sit a little lower so they are easy to tap. */
+.topbar { padding-top: env(safe-area-inset-top); background: var(--dark); }
+@media (max-width: 640px) {
+  @supports (padding-top: env(safe-area-inset-top)) {
+    .topbar { padding-top: calc(env(safe-area-inset-top) + 6px); }
+  }
+  .topbar-inner { padding-top: 10px; padding-bottom: 10px; }
+}
