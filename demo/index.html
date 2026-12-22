@@ -81,6 +81,9 @@
   .job .what { flex: 1; min-width: 0; }
   .job .what span { display: block; color: var(--muted); font-size: .88rem; }
   .job .what span.pill { display: inline-block; font-size: .75rem; margin-top: 3px; }
+  .demo-only { border: 2px dashed var(--orange); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 14px; background: #fffaf4; }
+  .demo-only label { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 6px; }
+  .demo-only p { margin: 6px 0 0; font-size: .85rem; color: var(--muted); }
   .part .label { display: block; margin-bottom: 4px; }
   .entries .m b { display: block; }
   .job .hrs { text-align: right; white-space: nowrap; }
@@ -257,8 +260,10 @@
       const role = S.role; S = seed(); S.role = role; save(); toast("Demo on algusest."); route();
     });
   }
-  const whoSelect = () => `<div class="field"><label for="who">Demo: kes sa oled?</label>
-    <select id="who">${PEOPLE.map((p) => `<option value="${p.id}" ${p.id === S.me ? "selected" : ""}>${p.name} (${team(p.team).name})</option>`).join("")}</select></div>`;
+  // Only in the demo: lets one phone try different employees. In the real app the login decides this.
+  const whoSelect = () => `<div class="demo-only"><label for="who"><span class="demo-tag">AINULT DEMOS</span> Vali, kelle nimel proovid</label>
+    <select id="who">${PEOPLE.map((p) => `<option value="${p.id}" ${p.id === S.me ? "selected" : ""}>${p.name} (${team(p.team).name})</option>`).join("")}</select>
+    <p>Päris äpis seda valikut pole: äpp teab sisselogimisest, kes sa oled ja mis meeskonnas.</p></div>`;
   function bindWho(again) { document.getElementById("who").addEventListener("change", (e) => { S.me = e.target.value; save(); again(); }); }
 
   /* ---------- employee: a time range per job on that day ---------- */
