@@ -385,7 +385,17 @@
     const { data: all, error } = await q;
     if (error) throw error;
     const items = all.filter((it) => !p.brigade || (p.brigade === "none" ? teamsOf(it).length === 0 : teamsOf(it).includes(p.brigade)));
-    state.plan.hours = await loadJobHours(items.map((it) => it.id));
+    const [jobHrs, allParts, namesRes] = await Promise.all([
+      loadJobHours(items.map((it) => it.id)),
+      loadAllJobParts(),
+      sb.from("work_items").select("client_name").neq("client_name", ""),
+    ]);
+    state.plan.hours = jobHrs;
+    state.plan.clientTotals = clientTotals(allParts);
+    // Existing client names, so the same object is typed the same way every time.
+    const seen = {};
+    (namesRes.data || []).forEach((r) => { const k = clientKey(r.client_name); if (k && !seen[k]) seen[k] = r.client_name.trim(); });
+    state.plan.clientNames = Object.values(seen).sort((a, b) => a.localeCompare(b, "et"));
 
     const today = todayStr();
     const groups = {};
@@ -546,11 +556,28 @@
     Object.values(out).forEach((l) => l.sort((a, b) => a.work_date.localeCompare(b.work_date) || personName(a.user_id).localeCompare(personName(b.user_id), "et")));
     return out;
   }
+  // Objects are counted by client name: all of a client's jobs add up, whatever the job is called.
+  const clientKey = (name) => (name || "").trim().toLowerCase().replace(/\s+/g, " ");
+  // Every job time range ever marked, with its job and client: used for object totals over all time.
+  async function loadAllJobParts() {
+    const { data, error } = await sb.from("work_hour_parts")
+      .select("hours, start_time, end_time, work_hours(user_id, work_date), work_items!inner(id, title, client_name, work_date, end_date)");
+    if (error) return [];
+    return data.filter((r) => r.work_hours && r.work_items).map((r) => ({
+      hours: Number(r.hours), start: fmtTime(r.start_time), end: fmtTime(r.end_time),
+      user_id: r.work_hours.user_id, work_date: r.work_hours.work_date, job: r.work_items,
+    }));
+  }
+  function clientTotals(allParts) {
+    const t = {};
+    allParts.forEach((p) => { const k = clientKey(p.job.client_name); if (k) t[k] = (t[k] || 0) + p.hours; });
+    return t;
+  }
   const sumH = (l) => (l || []).reduce((s, x) => s + x.hours, 0);
   const fmtHrs = (n) => (Math.round(n * 10) / 10).toLocaleString("et-EE") + " h";
 
   // "Kulunud tunnid" block for a job: total, per person and per day.
-  function jobHoursBlock(it, lines) {
+  function jobHoursBlock(it, lines, clientTotal) {
     const tot = sumH(lines);
     const byPerson = {};
     (lines || []).forEach((x) => { byPerson[x.user_id] = (byPerson[x.user_id] || 0) + x.hours; });
@@ -569,6 +596,7 @@
       <details class="jh-days"><summary>Päevade kaupa</summary>
         <ul>${lines.map((x) => `<li><span>${esc(shortDay(x.work_date))}</span><span>${esc(personName(x.user_id))}, ${esc(x.start)} - ${esc(x.end)}</span><b>${fmtHrs(x.hours)}</b></li>`).join("")}</ul>
       </details>`}
+      ${clientKey(it.client_name) ? `<div class="client-total"><span>Objekt <b>${esc(it.client_name)}</b> kokku (kõik selle kliendi tööd)</span><b>${fmtHrs(clientTotal || 0)}</b></div>` : ""}
       ${it.end_date >= todayStr() ? '<p class="small muted" style="margin:8px 0 0">Töö on veel käimas või tulemas, tunde tuleb juurde, kui meeskond neid märgib.</p>' : ""}
     </div>`;
   }
@@ -605,7 +633,7 @@
         <div class="work-time" style="margin-top:12px">${esc(jobDays(it))}, ${esc(workTime(it))}</div>
         ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
-        ${jobHoursBlock(it, (state.plan.hours || {})[it.id])}
+        ${jobHoursBlock(it, (state.plan.hours || {})[it.id], (state.plan.clientTotals || {})[clientKey(it.client_name)])}
         ${filesBlock(it, true)}
         <div class="comments">
           <h3>Kommentaarid (${comments.length})</h3>
@@ -651,8 +679,10 @@
             <select id="wf-who" name="assigned_to"><option value="">Määramata</option>
               ${people.map((p) => `<option value="${esc(p.id)}" ${p.id === v.assigned_to ? "selected" : ""}>${esc(p.full_name || p.email)}</option>`).join("")}
             </select></div>
-          <div class="field"><label for="wf-client">Kliendi nimi</label>
-            <input id="wf-client" name="client_name" value="${esc(v.client_name)}"></div>
+          <div class="field"><label for="wf-client">Kliendi nimi (objekt)</label>
+            <input id="wf-client" name="client_name" value="${esc(v.client_name)}" list="client-names" autocomplete="off">
+            <datalist id="client-names">${(state.plan.clientNames || []).map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+            <span class="hint">Objekti tunnid liidetakse kliendi nime järgi. Vali olemasolev nimi, kui see on sama objekt.</span></div>
           <div class="field"><label for="wf-phone">Kliendi telefon</label>
             <input id="wf-phone" name="client_phone" type="tel" value="${esc(v.client_phone)}"></div>
           <div class="field"><label for="wf-email">Kliendi e-post</label>
@@ -1096,6 +1126,7 @@
     closeSheet();
     const comments = (it.work_comments || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
     const jobHrs = isAdmin() ? (await loadJobHours([it.id]))[it.id] : null;
+    const cTot = isAdmin() && clientKey(it.client_name) ? clientTotals(await loadAllJobParts())[clientKey(it.client_name)] : 0;
     const wrap = document.createElement("div");
     wrap.className = "sheet-backdrop";
     wrap.innerHTML = `
@@ -1111,7 +1142,7 @@
         ${workInfoRows(it)}
         ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
         ${filesBlock(it, false)}
-        ${isAdmin() ? jobHoursBlock(it, jobHrs) : ""}
+        ${isAdmin() ? jobHoursBlock(it, jobHrs, cTot) : ""}
         ${isAdmin() ? `<p><a class="plain-link" href="#/plaan" data-close>Muuda tööplaanis</a></p>` : ""}
         <div class="comments">
           <h3>Kommentaarid (${comments.length})</h3>
@@ -1365,11 +1396,12 @@
     if (!state.hoursAdmin) { const n = new Date(); state.hoursAdmin = { y: n.getFullYear(), m: n.getMonth(), person: "", open: null, view: "people" }; }
     const c = state.hoursAdmin;
     const [from, to] = monthRange(c.y, c.m);
-    const [hoursRes, jobsRes] = await Promise.all([
+    const [hoursRes, jobsRes, allParts] = await Promise.all([
       sb.from("work_hours").select("*, work_hour_parts(work_item_id, start_time, end_time, hours, work_items(id, title))")
         .gte("work_date", from).lte("work_date", to).order("work_date"),
       sb.from("work_items").select("id, title, client_name, address, work_date, end_date, brigade_id, work_item_teams(brigade_id)")
         .lte("work_date", to).gte("end_date", from).order("work_date"),
+      c.view === "jobs" ? loadAllJobParts() : Promise.resolve([]),
     ]);
     if (hoursRes.error) throw hoursRes.error;
     if (jobsRes.error) throw jobsRes.error;
@@ -1396,6 +1428,24 @@
       o.lines.push({ user_id: r.user_id, work_date: r.work_date, start: p.start, end: p.end, hours: p.hours });
     }));
     const jobRows = jobsRes.data.map((j) => ({ j, d: perJob[j.id] || { hours: 0, people: {}, lines: [] } }));
+
+    // Objects: all jobs of the same client together. "Sel kuul" = this month, "Kokku" = all time.
+    const objects = {};
+    const obj = (job) => {
+      const k = clientKey(job.client_name) || "job:" + job.id;
+      return (objects[k] = objects[k] || { key: k, name: (job.client_name || "").trim() || job.title + " (klient märkimata)",
+        month: 0, total: 0, jobs: {}, people: {} });
+    };
+    const jobEntry = (o, job) => (o.jobs[job.id] = o.jobs[job.id] || { job, month: 0, total: 0 });
+    jobsRes.data.forEach((j) => jobEntry(obj(j), j));
+    allParts.forEach((p) => {
+      const o = obj(p.job), je = jobEntry(o, p.job), inMonth = p.work_date >= from && p.work_date <= to;
+      o.total += p.hours; je.total += p.hours; o.people[p.user_id] = (o.people[p.user_id] || 0) + p.hours;
+      if (inMonth) { o.month += p.hours; je.month += p.hours; }
+    });
+    const objectRows = Object.values(objects)
+      .filter((o) => o.month > 0 || Object.values(o.jobs).some((je) => je.job.work_date <= to && je.job.end_date >= from))
+      .sort((a, b) => b.month - a.month || a.name.localeCompare(b.name, "et"));
     const allOther = rows.reduce((s, r) => s + dayParts(r).filter((p) => !p.job).reduce((a, p) => a + p.hours, 0), 0);
 
     main.innerHTML = `
@@ -1407,7 +1457,7 @@
         ${monthBar(c)}
         <div class="seg view-seg" role="group" aria-label="Vaade">
           <button type="button" data-view="people" aria-pressed="${c.view !== "jobs"}">Töötajad</button>
-          <button type="button" data-view="jobs" aria-pressed="${c.view === "jobs"}">Tööd</button>
+          <button type="button" data-view="jobs" aria-pressed="${c.view === "jobs"}">Objektid</button>
         </div>
         ${c.view === "jobs" ? "" : `<label class="team-pick hours-team"><span class="sr-only">Töötaja</span>
           <select id="h-person">
@@ -1415,29 +1465,35 @@
             ${everyone.map((p) => `<option value="${esc(p.id)}" ${c.person === p.id ? "selected" : ""}>${esc(p.full_name || p.email)}</option>`).join("")}
           </select></label>`}
         <div class="total-big"><span>${fmtH(c.view === "jobs" ? grandJobs : grand)}</span><small>${c.view === "jobs"
-          ? `töödel kokku, lisaks muu töö ${fmtH(allOther)}`
+          ? `objektidel sel kuul, lisaks muu töö ${fmtH(allOther)}`
           : c.person ? esc(personName(c.person)) + ", " + daysWord(people[0] ? people[0].list.length : 0) : `kokku, neist töödel ${fmtH(grandJobs)} ja muu töö ${fmtH(grand - grandJobs)}`}</small></div>
       </div>
       ${c.view === "jobs" ? `
-        ${jobRows.length === 0 ? '<div class="empty">Sel kuul pole tööplaanis töid.</div>' : `
+        ${objectRows.length === 0 ? '<div class="empty">Sel kuul pole objektidel töid ega tunde.</div>' : `
         <ul class="hours-people">
-          ${jobRows.map(({ j, d }) => `
-            <li class="card${c.open === j.id ? " is-open" : ""}">
-              <button type="button" class="hp-head" data-open="${esc(j.id)}" aria-expanded="${c.open === j.id}">
-                <span class="hp-name"><strong>${esc(j.title)}</strong><span>${esc(jobDays(j))}${teamNames(j) ? ", " + esc(teamNames(j)) : ""}</span></span>
-                <span class="hp-total${d.hours ? "" : " is-zero"}">${fmtH(d.hours)}</span>
-                <span class="agenda-go" aria-hidden="true">${c.open === j.id ? "&#8964;" : "&rsaquo;"}</span>
+          ${objectRows.map((o) => `
+            <li class="card${c.open === o.key ? " is-open" : ""}">
+              <button type="button" class="hp-head" data-open="${esc(o.key)}" aria-expanded="${c.open === o.key}">
+                <span class="hp-name"><strong>${esc(o.name)}</strong><span>${Object.keys(o.jobs).length} ${Object.keys(o.jobs).length === 1 ? "töö" : "tööd"}, kokku kõik ajad <b>${fmtH(o.total)}</b></span></span>
+                <span class="hp-total${o.month ? "" : " is-zero"}" title="Sel kuul">${fmtH(o.month)}</span>
+                <span class="agenda-go" aria-hidden="true">${c.open === o.key ? "&#8964;" : "&rsaquo;"}</span>
               </button>
-              ${c.open === j.id ? (d.hours === 0 ? '<p class="muted hp-empty">Sel kuul pole sellele tööle tunde märgitud.</p>' : `
-                <ul class="hours-list">
-                  ${Object.entries(d.people).sort((a, b) => personName(a[0]).localeCompare(personName(b[0]), "et")).map(([u, h]) => `
-                    <li><span class="hl-main"><strong>${esc(personName(u))}</strong><span>${d.lines.filter((x) => x.user_id === u).map((x) => `${esc(dayLabel(x.work_date))} ${esc(x.start)} - ${esc(x.end)}`).join(", ")}</span></span>
-                      <span class="hp-total">${fmtH(h)}</span></li>`).join("")}
-                </ul>`) : ""}
+              ${c.open === o.key ? `
+                <div class="obj-body">
+                  <h3>Tööd</h3>
+                  <table class="jh-table"><tr><th>Töö</th><th class="n">Sel kuul</th><th class="n">Kokku</th></tr>
+                    ${Object.values(o.jobs).sort((a, b) => a.job.work_date.localeCompare(b.job.work_date)).map((je) => `
+                      <tr><td>${esc(je.job.title)}<div class="muted small">${esc(jobDays(je.job))}</div></td><td class="n">${fmtH(je.month)}</td><td class="n"><b>${fmtH(je.total)}</b></td></tr>`).join("")}
+                  </table>
+                  ${Object.keys(o.people).length ? `<h3>Töötajad (kokku)</h3>
+                  <table class="jh-table">
+                    ${Object.entries(o.people).sort((a, b) => b[1] - a[1]).map(([u, h]) => `<tr><td>${esc(personName(u))}</td><td class="n"><b>${fmtH(h)}</b></td></tr>`).join("")}
+                  </table>` : '<p class="muted">Tunde pole veel märgitud.</p>'}
+                </div>` : ""}
             </li>`).join("")}
           ${allOther ? `<li class="card"><div class="hp-head" style="cursor:default"><span class="hp-name"><strong>Muu töö</strong><span>Töökoda, ladu ja muu aeg ilma kalendri tööta</span></span><span class="hp-total">${fmtH(allOther)}</span><span class="agenda-go"></span></div></li>` : ""}
         </ul>`}
-        <p class="muted small">Siin on ainult selle kuu tunnid. Töö kogu tundide arvu (ka üle kuu vahetuse) näed Tööplaanis töö juures.</p>`
+        <p class="muted small">Objekti tunnid liidetakse kliendi nime järgi: kõik selle kliendi tööd (tootmine, paigaldus, mõõdistamine jne) kokku. Paremal on selle kuu tunnid, nime all kõigi aegade kokku.</p>`
       : c.person ? personHours(people[0]) : people.length === 0 ? '<div class="empty">Töötajaid pole veel.</div>' : `
       <ul class="hours-people">
         ${people.map((x) => `
@@ -1485,8 +1541,8 @@
       lines.push([c.person ? "KOKKU" : "KÕIK KOKKU", "", "", "", "", num(grand), ""].map(q).join(";"));
       if (!c.person) {
         lines.push("");
-        lines.push([q("TÖÖDE KAUPA"), q("Kuupäevad"), q("Töö"), "", "", q("Tunnid"), ""].join(";"));
-        jobRows.forEach(({ j, d }) => lines.push(["", jobDays(j), j.title, "", "", num(d.hours), ""].map(q).join(";")));
+        lines.push([q("TÖÖDE KAUPA (SEL KUUL)"), q("Kuupäevad"), q("Töö"), q("Klient"), "", q("Tunnid"), ""].join(";"));
+        jobRows.forEach(({ j, d }) => lines.push(["", jobDays(j), j.title, j.client_name || "", "", num(d.hours), ""].map(q).join(";")));
         lines.push(["", "", "Muu töö", "", "", num(allOther), ""].map(q).join(";"));
       }
       const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });

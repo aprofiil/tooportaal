@@ -897,3 +897,9 @@ body { min-height: 100vh; min-height: 100dvh; }
 .view-seg { margin: 10px 0 4px; display: flex; gap: 6px; }
 .view-seg button { flex: 1 1 0; }
 .small { font-size: .88rem; }
+
+/* Objects (by client) */
+.client-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--c-work-bg); border-radius: 10px; font-size: .95rem; }
+.client-total > b { font-size: 1.15rem; white-space: nowrap; }
+.obj-body { padding: 0 16px 14px; }
+.obj-body h3 { font-size: .95rem; margin: 10px 0 6px; }
