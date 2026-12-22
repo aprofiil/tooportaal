@@ -871,3 +871,29 @@ body { min-height: 100vh; min-height: 100dvh; }
 @media (max-width: 640px) {
   .topbar-inner { padding-top: 10px; padding-bottom: 10px; }
 }
+
+/* Hours per job */
+.pill-hours { background: var(--c-work-bg); border-color: #b9dfbf; color: #1f5f2a; }
+.job-hours { margin-top: 16px; border-top: 1px solid #e3e4e4; padding-top: 14px; }
+.job-hours h3 { font-size: 1rem; margin-bottom: 8px; }
+.jh-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.jh-stats div { background: var(--soft); border-radius: 10px; padding: 8px; text-align: center; }
+.jh-stats small { display: block; color: var(--muted); font-size: .8rem; }
+.jh-stats b { font-size: 1.2rem; }
+.jh-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.jh-table th, .jh-table td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #eceded; }
+.jh-table th { font-size: .78rem; color: var(--muted); text-transform: uppercase; }
+.jh-table .n { text-align: right; white-space: nowrap; }
+.jh-days { margin-top: 8px; }
+.jh-days summary { cursor: pointer; font-weight: 700; color: var(--red); padding: 6px 0; }
+.jh-days ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.jh-days li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f0f0; font-size: .92rem; }
+.jh-days li span:first-child { flex: none; width: 56px; color: var(--muted); font-weight: 700; }
+.jh-days li span:nth-child(2) { flex: 1; }
+.part-info { background: #fff; border: 1px dashed #c9cccb; border-radius: 10px; padding: 10px 12px; font-size: .92rem; color: var(--muted); margin: 0 0 10px; }
+.part-box { background: #fff; border: 1px solid #e3e4e4; border-radius: 10px; padding: 10px 12px 2px; margin-bottom: 10px; }
+.part-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.part-box .hours-row { margin-top: 0; }
+.view-seg { margin: 10px 0 4px; display: flex; gap: 6px; }
+.view-seg button { flex: 1 1 0; }
+.small { font-size: .88rem; }
