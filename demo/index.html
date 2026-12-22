@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#292727">
+<title>Objektide tunnid (demo) | A-Profiil</title>
+<link rel="icon" type="image/png" href="../assets/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --text: #1f1f1f; --muted: #555; --line: #e3e4e4; --soft: #f4f4f4; --dark: #292727;
+    --red: #c8141b; --red-dark: #a10f15; --green: #2e8b3d; --green-bg: #e4f4e6;
+    --orange: #f07c00; --orange-bg: #ffe8d1; --radius: 12px;
+    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.06);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { font-size: 17px; background: var(--dark); }
+  body { margin: 0; font-family: Lato, Arial, sans-serif; color: var(--text); background: var(--soft); line-height: 1.45; min-height: 100vh; min-height: 100dvh; }
+  a { color: var(--red); }
+  h1 { font-size: 1.5rem; font-weight: 900; margin: 0 0 6px; }
+  h2 { font-size: 1.1rem; font-weight: 900; margin: 0 0 10px; }
+  h3 { font-size: 1rem; margin: 0 0 8px; }
+  button, input, select, textarea { font: inherit; }
+
+  .topbar { position: sticky; top: 0; z-index: 20; background: var(--dark); color: #fff; padding-top: env(safe-area-inset-top); }
+  .topbar-in { max-width: 900px; margin: 0 auto; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 900; }
+  .brand img { height: 26px; }
+  .demo-tag { background: var(--orange); color: #fff; font-size: .7rem; font-weight: 900; padding: 2px 8px; border-radius: 999px; letter-spacing: .04em; }
+  .roles { display: flex; background: #3a3737; border-radius: 999px; padding: 3px; }
+  .roles button { border: 0; background: none; color: #ddd; padding: 6px 14px; border-radius: 999px; font-weight: 700; cursor: pointer; }
+  .roles button[aria-pressed="true"] { background: var(--red); color: #fff; }
+  .tabs { max-width: 900px; margin: 0 auto; display: flex; gap: 6px; padding: 0 14px 10px; }
+  .tabs a { flex: 1; text-align: center; color: #ddd; text-decoration: none; font-weight: 700; padding: 9px 6px; border-radius: 10px; font-size: .95rem; }
+  .tabs a[aria-current="page"] { background: #fff; color: var(--dark); }
+
+  main { max-width: 900px; margin: 0 auto; padding: 16px 14px 60px; }
+  .banner { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--orange); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px; font-size: .92rem; box-shadow: var(--shadow); }
+  .banner button { margin-top: 6px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px; }
+  .muted { color: var(--muted); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .page-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 18px; border-radius: 8px; border: 2px solid var(--red); background: var(--red); color: #fff; font-weight: 700; cursor: pointer; text-decoration: none; }
+  .btn:hover { background: var(--red-dark); border-color: var(--red-dark); }
+  .btn-sec { background: #fff; color: var(--text); border-color: var(--text); }
+  .btn-sec:hover { background: var(--text); color: #fff; }
+  .btn-small { min-height: 36px; padding: 4px 12px; font-size: .9rem; }
+  .btn-block { width: 100%; }
+  .link { background: none; border: 0; color: var(--red); text-decoration: underline; cursor: pointer; padding: 4px 0; }
+
+  .field { margin-bottom: 14px; }
+  .field > label, .field > .label { display: block; font-weight: 700; margin-bottom: 5px; }
+  .req { color: var(--red); }
+  input, select, textarea { width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid #bfc2c1; border-radius: 8px; background: #fff; color: var(--text); }
+  textarea { min-height: 70px; }
+  input:focus, select:focus, textarea:focus { outline: 3px solid #1f5fbf; outline-offset: 0; border-color: #1f5fbf; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .time-pick { display: flex; align-items: center; gap: 6px; }
+  .time-pick select { text-align: center; font-weight: 700; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { flex: 1 1 0; min-height: 46px; border: 1px solid #bfc2c1; background: #fff; border-radius: 10px; font-weight: 700; cursor: pointer; padding: 6px 8px; }
+  .seg button[aria-pressed="true"] { border-color: var(--red); background: #fdf1f1; color: var(--red-dark); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #bfc2c1; border-radius: 999px; background: #fff; font-weight: 700; cursor: pointer; }
+  .chip input { width: 18px; height: 18px; min-height: 0; accent-color: var(--red); }
+  .chip:has(input:checked) { border-color: var(--red); background: #fdf1f1; color: var(--red-dark); }
+  .total-line { font-size: 1.05rem; margin: 4px 0 12px; color: var(--muted); }
+  .total-line strong { color: var(--red); font-size: 1.2rem; }
+  .pill { display: inline-block; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: .78rem; font-weight: 700; }
+  .pill-done { background: var(--dark); color: #fff; border-color: var(--dark); }
+
+  .bar { height: 12px; background: #eceded; border-radius: 999px; overflow: hidden; margin: 8px 0 6px; position: relative; }
+  .bar span { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+  .bar.warn span { background: var(--orange); }
+  .bar.over span { background: var(--red); }
+  .nums { display: flex; justify-content: space-between; gap: 10px; font-size: .92rem; }
+  .nums strong { font-size: 1.05rem; }
+  .ok { color: var(--green); font-weight: 900; }
+  .warn-t { color: var(--orange); font-weight: 900; }
+  .bad { color: var(--red); font-weight: 900; }
+
+  .obj { display: block; color: inherit; text-decoration: none; cursor: pointer; }
+  .obj:hover { border-color: #c9cccb; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .stat { background: var(--soft); border-radius: 10px; padding: 10px; text-align: center; }
+  .stat small { display: block; color: var(--muted); font-size: .8rem; }
+  .stat b { font-size: 1.25rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .entries { list-style: none; margin: 0; padding: 0; }
+  .entries li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .entries .d { flex: none; width: 58px; font-weight: 700; color: var(--muted); font-size: .9rem; }
+  .entries .m { flex: 1; min-width: 0; }
+  .entries .m span { display: block; color: var(--muted); font-size: .88rem; }
+  .entries .h { font-weight: 900; white-space: nowrap; }
+  .back { display: inline-block; margin-bottom: 10px; font-weight: 700; }
+  .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--dark); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 700; z-index: 50; max-width: calc(100% - 28px); text-align: center; }
+  .err { background: #fbe3e3; color: #8c1015; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-weight: 700; }
+  @media (max-width: 640px) {
+    html { font-size: 16px; }
+    .stats { grid-template-columns: 1fr 1fr 1fr; }
+    .brand span.t { display: none; }
+    th.hide-s, td.hide-s { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#/"><img src="../assets/logo-white.png" alt="A-Profiil"><span class="t">Objektide tunnid</span><span class="demo-tag">DEMO</span></a>
+    <div class="roles" role="group" aria-label="Vaata kui">
+      <button type="button" data-role="employee">Töötaja</button>
+      <button type="button" data-role="manager">Juht</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+  /* ---------- demo data (stays only on this device) ---------- */
+  const KEY = "aprofiil-objektid-demo-v1";
+  const DAY_H = 8; // "terve päev" = 8 h, "pool päeva" = 4 h
+
+  const TEAMS = [
+    { id: "t1", name: "Meeskond 1" },
+    { id: "t2", name: "Meeskond 2" },
+    { id: "t3", name: "Meeskond 3" },
+  ];
+  const PEOPLE = [
+    { id: "p1", name: "Andres", team: "t1" }, { id: "p2", name: "Peeter", team: "t1" },
+    { id: "p3", name: "Mart", team: "t2" }, { id: "p4", name: "Kalle", team: "t2" },
+    { id: "p5", name: "Siim", team: "t3" }, { id: "p6", name: "Toomas", team: "t3" },
+  ];
+
+  const ymd = (d) => d.toLocaleDateString("sv-SE");
+  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+  const uid = () => Math.random().toString(36).slice(2, 10);
+
+  function seed() {
+    const objects = [
+      { id: "o1", name: "Talveaed, Pirita", client: "Mets OÜ", teams: ["t1"], budgetType: "hours", budget: 120, status: "active" },
+      { id: "o2", name: "Lükanduksed, Tehase tn", client: "Kask AS", teams: ["t2", "t3"], budgetType: "days", budget: 6, status: "active" },
+      { id: "o3", name: "Rõdu klaasimine, Kadriorg", client: "Eraklient", teams: ["t1"], budgetType: "hours", budget: 40, status: "done" },
+      { id: "o4", name: "Terrassi katus, Viimsi", client: "Saar OÜ", teams: ["t3"], budgetType: "days", budget: 10, status: "done" },
+      { id: "o5", name: "Klaasvaheseinad, kontor", client: "Lepp OÜ", teams: ["t2"], budgetType: "hours", budget: 64, status: "done" },
+    ];
+    const e = [];
+    const add = (o, p, ago, mode, hours, start, end, note) => e.push({ id: uid(), objectId: o, personId: p, date: daysAgo(ago), mode, hours, start: start || "", end: end || "", note: note || "" });
+    // Talveaed: 96 h of 120
+    [12, 11, 10, 9, 8, 5].forEach((d) => { add("o1", "p1", d, "day", 8); add("o1", "p2", d, "day", 8); });
+    // Lükanduksed: budget 6 days = 48 h, used 54 h (over)
+    [6, 5, 4].forEach((d) => { add("o2", "p3", d, "range", 9, "07:30", "16:30"); add("o2", "p4", d, "range", 9, "07:30", "16:30"); });
+    // Finished jobs
+    [30, 29].forEach((d) => { add("o3", "p1", d, "day", 8); add("o3", "p2", d, "day", 8); });
+    add("o3", "p1", 28, "range", 5.5, "08:00", "13:30", "Viimistlus");
+    [25, 24, 23, 22, 21, 18].forEach((d) => { add("o4", "p5", d, "day", 8); add("o4", "p6", d, "day", 8); });
+    add("o4", "p5", 17, "half", 4, "", "", "Prahi äravedu");
+    [20, 19, 18, 17].forEach((d) => { add("o5", "p3", d, "day", 8); add("o5", "p4", d, "day", 8); });
+    return { objects, entries: e, role: "employee", me: "p1" };
+  }
+
+  let S;
+  try { S = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch (err) { S = seed(); }
+  const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  save();
+
+  /* ---------- helpers ---------- */
+  const main = document.getElementById("main");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtH = (n) => (Math.round(n * 10) / 10).toLocaleString("et-EE") + " h";
+  const fmtD = (n) => (Math.round(n * 10) / 10).toLocaleString("et-EE") + (Math.abs(n - 1) < 0.01 ? " päev" : " päeva");
+  const dayLabel = (s) => { const d = new Date(s + "T12:00:00"); return ["P", "E", "T", "K", "N", "R", "L"][d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + "."; };
+  const team = (id) => TEAMS.find((t) => t.id === id) || { name: "?" };
+  const person = (id) => PEOPLE.find((p) => p.id === id) || { name: "?", team: "" };
+  const obj = (id) => S.objects.find((o) => o.id === id);
+  const budgetH = (o) => o.budgetType === "days" ? o.budget * DAY_H : o.budget;
+  const budgetText = (o) => o.budgetType === "days" ? `${fmtD(o.budget)} (${fmtH(budgetH(o))})` : fmtH(o.budget);
+  const usedH = (o) => S.entries.filter((x) => x.objectId === o.id).reduce((s, x) => s + x.hours, 0);
+  const pct = (o) => budgetH(o) ? Math.round(usedH(o) / budgetH(o) * 100) : 0;
+  const barCls = (p) => p > 100 ? "over" : p >= 90 ? "warn" : "";
+  const diffText = (o) => {
+    const d = usedH(o) - budgetH(o), p = budgetH(o) ? Math.round(d / budgetH(o) * 100) : 0;
+    if (Math.abs(p) <= 5) return `<span class="ok">Täpne (${p > 0 ? "+" : ""}${p}%)</span>`;
+    return d > 0 ? `<span class="bad">+${fmtH(d)} (+${p}%) üle</span>` : `<span class="ok">${fmtH(-d)} (${p}%) alla</span>`;
+  };
+  function toast(msg) {
+    const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+  const hoursBetween = (a, b) => {
+    if (!a || !b) return 0;
+    const [ah, am] = a.split(":").map(Number), [bh, bm] = b.split(":").map(Number);
+    let m = bh * 60 + bm - (ah * 60 + am); if (m <= 0) m += 1440; return Math.round(m / 60 * 100) / 100;
+  };
+  const timeField = (id, label) => `<div class="time-pick" id="${id}">
+      <select aria-label="${label}: tund" data-p="h"><option value="">--</option>${Array.from({ length: 24 }, (_, i) => `<option>${String(i).padStart(2, "0")}</option>`).join("")}</select>
+      <b>:</b>
+      <select aria-label="${label}: minut" data-p="m"><option value="">--</option>${["00","05","10","15","20","25","30","35","40","45","50","55"].map((m) => `<option>${m}</option>`).join("")}</select></div>`;
+  const timeOf = (el) => { const h = el.querySelector('[data-p="h"]').value, m = el.querySelector('[data-p="m"]').value; return h ? h + ":" + (m || "00") : ""; };
+
+  /* ---------- navigation ---------- */
+  const TABS = {
+    employee: [["lisa", "Lisa tunnid"], ["minu", "Minu tunnid"]],
+    manager: [["objektid", "Objektid"], ["kokkuvote", "Kokkuvõte"]],
+  };
+  function route() {
+    const h = location.hash.replace(/^#\/?/, "");
+    const [page, arg] = h.split("/");
+    const tabs = TABS[S.role];
+    const cur = tabs.some((t) => t[0] === page) || (page === "objekt" && S.role === "manager") ? page : tabs[0][0];
+    document.querySelectorAll("[data-role]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.role === S.role)));
+    document.getElementById("tabs").innerHTML = tabs.map(([k, t]) =>
+      `<a href="#/${k}"${k === cur || (cur === "objekt" && k === "objektid") ? ' aria-current="page"' : ""}>${t}</a>`).join("");
+    const r = { lisa: renderAdd, minu: renderMine, objektid: renderObjects, objekt: () => renderObject(arg), kokkuvote: renderSummary }[cur];
+    r();
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll("[data-role]").forEach((b) => b.addEventListener("click", () => {
+    S.role = b.dataset.role; save(); location.hash = "#/" + TABS[S.role][0][0]; route();
+  }));
+  window.addEventListener("hashchange", route);
+
+  const banner = () => `<div class="banner"><strong>See on demo.</strong> Andmed on näidised ja kõik, mida lisad, jääb ainult sellesse seadmesse. Päris tööportaali see ei mõjuta. Ülal saad vahetada vaadet <strong>Töötaja</strong> ja <strong>Juht</strong> vahel.
+      <br><button class="link" data-reset>Alusta demo algusest</button></div>`;
+  function bindReset() {
+    const r = main.querySelector("[data-reset]");
+    if (r) r.addEventListener("click", () => {
+      if (!confirm("Kas kustutada demo muudatused ja alustada näidisandmetega uuesti?")) return;
+      const role = S.role; S = seed(); S.role = role; save(); toast("Demo on algusest."); route();
+    });
+  }
+
+  /* ---------- employee: add hours to an object ---------- */
+  let mode = "range";
+  function renderAdd() {
+    const me = person(S.me);
+    const mine = S.objects.filter((o) => o.status === "active" && o.teams.includes(me.team));
+    main.innerHTML = `${banner()}
+      <div class="page-head"><h1>Lisa tunnid</h1></div>
+      <div class="field"><label for="who">Demo: kes sa oled?</label>
+        <select id="who">${PEOPLE.map((p) => `<option value="${p.id}" ${p.id === S.me ? "selected" : ""}>${p.name} (${team(p.team).name})</option>`).join("")}</select></div>
+      <form class="card" id="f" novalidate>
+        <div class="err" id="err" hidden></div>
+        <div class="field"><label for="obj">Objekt <span class="req">*</span></label>
+          ${mine.length ? `<select id="obj"><option value="">Vali objekt</option>${mine.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>`
+            : `<p class="muted">Sinu meeskonnal (${esc(team(me.team).name)}) pole praegu ühtegi käimasolevat objekti. Vaheta ülal töötajat või lisa juhi vaates objekt.</p>`}</div>
+        <div class="field"><label for="date">Kuupäev <span class="req">*</span></label><input id="date" type="date" value="${ymd(new Date())}"></div>
+        <div class="field"><span class="label">Kuidas arvestad? <span class="req">*</span></span>
+          <div class="seg" role="group">
+            <button type="button" data-mode="range" aria-pressed="${mode === "range"}">Kellaajad</button>
+            <button type="button" data-mode="day" aria-pressed="${mode === "day"}">Terve päev</button>
+            <button type="button" data-mode="half" aria-pressed="${mode === "half"}">Pool päeva</button>
+          </div></div>
+        <div id="range-box" ${mode === "range" ? "" : "hidden"}>
+          <div class="grid2">
+            <div class="field"><span class="label">Algus</span>${timeField("t-start", "Algus")}</div>
+            <div class="field"><span class="label">Lõpp</span>${timeField("t-end", "Lõpp")}</div>
+          </div>
+        </div>
+        <div class="total-line" id="sum"></div>
+        <div class="field"><label for="note">Märkus</label><input id="note" placeholder="Näiteks: paigaldus, viimistlus"></div>
+        <button class="btn btn-block" type="submit" ${mine.length ? "" : "disabled"}>Salvesta</button>
+      </form>`;
+    bindReset();
+    const f = document.getElementById("f");
+    document.getElementById("who").addEventListener("change", (e) => { S.me = e.target.value; save(); renderAdd(); });
+    const hoursNow = () => mode === "day" ? DAY_H : mode === "half" ? DAY_H / 2 : hoursBetween(timeOf(document.getElementById("t-start")), timeOf(document.getElementById("t-end")));
+    const showSum = () => {
+      const h = hoursNow();
+      document.getElementById("sum").innerHTML = h ? `Kokku: <strong>${fmtH(h)}</strong>${mode !== "range" ? ` <span class="muted">(${mode === "day" ? "terve päev = 8 h" : "pool päeva = 4 h"})</span>` : ""}` : "";
+    };
+    f.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+      mode = b.dataset.mode;
+      f.querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      document.getElementById("range-box").hidden = mode !== "range"; showSum();
+    }));
+    f.querySelectorAll(".time-pick select").forEach((s) => s.addEventListener("change", () => {
+      const tp = s.closest(".time-pick"), h = tp.querySelector('[data-p="h"]'), m = tp.querySelector('[data-p="m"]');
+      if (h.value && !m.value) m.value = "00"; showSum();
+    }));
+    showSum();
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const err = (t) => { const x = document.getElementById("err"); x.textContent = t; x.hidden = false; };
+      const o = document.getElementById("obj"), d = document.getElementById("date").value;
+      if (!o || !o.value) return err("Vali objekt.");
+      if (!d) return err("Vali kuupäev.");
+      const start = mode === "range" ? timeOf(document.getElementById("t-start")) : "", end = mode === "range" ? timeOf(document.getElementById("t-end")) : "";
+      if (mode === "range" && (!start || !end)) return err("Vali algus- ja lõpuaeg või kasuta päevaarvestust.");
+      if (mode === "range" && start === end) return err("Algus ja lõpp ei saa olla sama kellaaeg.");
+      const h = hoursNow();
+      S.entries.push({ id: uid(), objectId: o.value, personId: S.me, date: d, mode, hours: h, start, end, note: document.getElementById("note").value.trim() });
+      save(); toast(`Salvestatud: ${obj(o.value).name}, ${fmtH(h)}`);
+      location.hash = "#/minu";
+    });
+  }
+
+  /* ---------- employee: own entries ---------- */
+  function renderMine() {
+    const list = S.entries.filter((x) => x.personId === S.me).sort((a, b) => b.date.localeCompare(a.date));
+    const total = list.reduce((s, x) => s + x.hours, 0);
+    const byObj = {};
+    list.forEach((x) => { byObj[x.objectId] = (byObj[x.objectId] || 0) + x.hours; });
+    main.innerHTML = `${banner()}
+      <div class="page-head"><h1>Minu tunnid</h1><span class="muted">${esc(person(S.me).name)}</span></div>
+      <div class="card"><h2>Objektide kaupa</h2>
+        ${Object.keys(byObj).length ? `<table><tr><th>Objekt</th><th class="n">Tunnid</th></tr>
+          ${Object.entries(byObj).map(([id, h]) => `<tr><td>${esc(obj(id) ? obj(id).name : "?")}</td><td class="n"><b>${fmtH(h)}</b></td></tr>`).join("")}
+          <tr><td><b>Kokku</b></td><td class="n"><b>${fmtH(total)}</b></td></tr></table>` : '<p class="muted">Tunde pole veel lisatud.</p>'}
+      </div>
+      <div class="card"><h2>Kõik sissekanded</h2>
+        <ul class="entries">${list.map((x) => `<li>
+          <span class="d">${dayLabel(x.date)}</span>
+          <span class="m"><b>${esc(obj(x.objectId) ? obj(x.objectId).name : "?")}</b><span>${x.mode === "range" ? `${x.start} - ${x.end}` : x.mode === "day" ? "Terve päev" : "Pool päeva"}${x.note ? ", " + esc(x.note) : ""}</span></span>
+          <span class="h">${fmtH(x.hours)}</span>
+          <button class="link" data-del="${x.id}" aria-label="Kustuta">Kustuta</button></li>`).join("") || '<li class="muted">Tunde pole veel lisatud.</li>'}</ul>
+      </div>`;
+    bindReset();
+    main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => {
+      if (!confirm("Kas kustutada see sissekanne?")) return;
+      S.entries = S.entries.filter((x) => x.id !== b.dataset.del); save(); renderMine();
+    }));
+  }
+
+  /* ---------- manager: objects with budget progress ---------- */
+  let adding = false;
+  function objectCard(o) {
+    const p = pct(o), u = usedH(o), b = budgetH(o);
+    return `<a class="card obj" href="#/objekt/${o.id}">
+      <div class="row"><h3 style="margin:0">${esc(o.name)}</h3>${o.status === "done" ? '<span class="pill pill-done">Lõpetatud</span>' : ""}</div>
+      <div class="muted" style="font-size:.9rem">${esc(o.client)}${o.client ? " · " : ""}${o.teams.map((t) => esc(team(t).name)).join(", ")}</div>
+      <div class="bar ${barCls(p)}"><span style="width:${Math.min(p, 100)}%"></span></div>
+      <div class="nums"><span><strong>${fmtH(u)}</strong> / ${budgetText(o)}</span>
+        <span>${o.status === "done" ? diffText(o)
+          : p > 100 ? `<span class="bad">${p}%, üle ${fmtH(u - b)}</span>` : p >= 90 ? `<span class="warn-t">${p}%, jäänud ${fmtH(b - u)}</span>` : `${p}%, jäänud ${fmtH(b - u)}`}</span></div>
+    </a>`;
+  }
+  function renderObjects() {
+    const active = S.objects.filter((o) => o.status === "active"), done = S.objects.filter((o) => o.status === "done");
+    main.innerHTML = `${banner()}
+      <div class="page-head"><h1>Objektid</h1>${adding ? "" : '<button class="btn" data-add>Lisa objekt</button>'}</div>
+      ${adding ? objectForm(null) : ""}
+      <h2>Käimas (${active.length})</h2>
+      ${active.map(objectCard).join("") || '<div class="card muted">Käimasolevaid objekte pole.</div>'}
+      <h2 style="margin-top:22px">Lõpetatud (${done.length})</h2>
+      ${done.map(objectCard).join("") || '<div class="card muted">Lõpetatud objekte pole.</div>'}`;
+    bindReset();
+    const a = main.querySelector("[data-add]"); if (a) a.addEventListener("click", () => { adding = true; renderObjects(); });
+    bindObjectForm(null);
+  }
+
+  function objectForm(o) {
+    const v = o || { name: "", client: "", teams: [], budgetType: "hours", budget: "" };
+    return `<form class="card" id="of" novalidate>
+      <h2>${o ? "Muuda objekti" : "Uus objekt"}</h2>
+      <div class="err" id="oerr" hidden></div>
+      <div class="field"><label for="o-name">Objekti nimi <span class="req">*</span></label><input id="o-name" value="${esc(v.name)}" placeholder="Näiteks: Talveaed, Pirita"></div>
+      <div class="field"><label for="o-client">Klient</label><input id="o-client" value="${esc(v.client)}"></div>
+      <div class="field"><span class="label">Meeskonnad <span class="req">*</span></span>
+        <div class="chips">${TEAMS.map((t) => `<label class="chip"><input type="checkbox" name="team" value="${t.id}" ${v.teams.includes(t.id) ? "checked" : ""}>${t.name}</label>`).join("")}</div></div>
+      <div class="field"><span class="label">Eelarve <span class="req">*</span></span>
+        <div class="grid2">
+          <input id="o-budget" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(v.budget)}" placeholder="Näiteks 80" aria-label="Eelarve suurus">
+          <select id="o-type" aria-label="Eelarve ühik"><option value="hours" ${v.budgetType === "hours" ? "selected" : ""}>tundi</option><option value="days" ${v.budgetType === "days" ? "selected" : ""}>päeva (1 päev = 8 h)</option></select>
+        </div></div>
+      <div class="row"><button class="btn" type="submit">${o ? "Salvesta" : "Lisa objekt"}</button><button class="btn btn-sec" type="button" data-cancel>Tühista</button></div>
+    </form>`;
+  }
+  function bindObjectForm(o) {
+    const f = document.getElementById("of"); if (!f) return;
+    f.querySelector("[data-cancel]").addEventListener("click", () => { adding = false; editing = false; route(); });
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const err = (t) => { const x = document.getElementById("oerr"); x.textContent = t; x.hidden = false; };
+      const name = f.querySelector("#o-name").value.trim(), teams = [...f.querySelectorAll('input[name="team"]:checked')].map((c) => c.value);
+      const budget = Number(String(f.querySelector("#o-budget").value).replace(",", "."));
+      if (!name) return err("Sisesta objekti nimi.");
+      if (!teams.length) return err("Vali vähemalt üks meeskond.");
+      if (!budget || budget <= 0) return err("Sisesta eelarve.");
+      const data = { name, client: f.querySelector("#o-client").value.trim(), teams, budget, budgetType: f.querySelector("#o-type").value };
+      if (o) Object.assign(o, data); else S.objects.unshift(Object.assign({ id: uid(), status: "active" }, data));
+      save(); adding = false; editing = false; toast(o ? "Objekt on muudetud." : "Objekt on lisatud. Töötajad näevad seda tundide lisamisel.");
+      route();
+    });
+  }
+
+  /* ---------- manager: one object ---------- */
+  let editing = false;
+  function renderObject(id) {
+    const o = obj(id); if (!o) { location.hash = "#/objektid"; return; }
+    const ent = S.entries.filter((x) => x.objectId === o.id).sort((a, b) => b.date.localeCompare(a.date));
+    const u = usedH(o), b = budgetH(o), p = pct(o);
+    const byPerson = {}, byTeam = {};
+    ent.forEach((x) => { byPerson[x.personId] = (byPerson[x.personId] || 0) + x.hours; const t = person(x.personId).team; byTeam[t] = (byTeam[t] || 0) + x.hours; });
+    const days = new Set(ent.map((x) => x.date)).size;
+    main.innerHTML = `${banner()}
+      <a class="back" href="#/objektid">&lsaquo; Kõik objektid</a>
+      ${editing ? objectForm(o) : `
+      <div class="card">
+        <div class="row"><h1 style="margin:0">${esc(o.name)}</h1>${o.status === "done" ? '<span class="pill pill-done">Lõpetatud</span>' : ""}</div>
+        <div class="muted">${esc(o.client)}${o.client ? " · " : ""}${o.teams.map((t) => esc(team(t).name)).join(", ")}</div>
+        <div class="stats">
+          <div class="stat"><small>Eelarve</small><b>${fmtH(b)}</b></div>
+          <div class="stat"><small>Kulunud</small><b>${fmtH(u)}</b></div>
+          <div class="stat"><small>${u > b ? "Üle" : "Jäänud"}</small><b class="${u > b ? "bad" : ""}">${fmtH(Math.abs(b - u))}</b></div>
+        </div>
+        <div class="bar ${barCls(p)}"><span style="width:${Math.min(p, 100)}%"></span></div>
+        <div class="nums"><span>${p}% eelarvest</span><span>${days} tööpäeva, ${fmtD(u / DAY_H)} arvestuses</span></div>
+        ${o.status === "done" ? `<p style="margin:12px 0 0">Tulemus: ${diffText(o)}</p>` : ""}
+        <div class="row" style="margin-top:14px">
+          <button class="btn btn-sec btn-small" data-edit>Muuda eelarvet</button>
+          <button class="btn btn-small" data-status>${o.status === "done" ? "Ava uuesti" : "Märgi lõpetatuks"}</button>
+        </div>
+      </div>`}
+      <div class="card"><h2>Meeskondade kaupa</h2>
+        <table><tr><th>Meeskond</th><th class="n">Tunnid</th></tr>
+        ${Object.entries(byTeam).map(([t, h]) => `<tr><td>${esc(team(t).name)}</td><td class="n"><b>${fmtH(h)}</b></td></tr>`).join("") || '<tr><td colspan="2" class="muted">Tunde pole veel.</td></tr>'}</table></div>
+      <div class="card"><h2>Töötajate kaupa</h2>
+        <table><tr><th>Töötaja</th><th class="n hide-s">Päevi</th><th class="n">Tunnid</th></tr>
+        ${Object.entries(byPerson).map(([pid, h]) => `<tr><td>${esc(person(pid).name)}</td><td class="n hide-s">${new Set(ent.filter((x) => x.personId === pid).map((x) => x.date)).size}</td><td class="n"><b>${fmtH(h)}</b></td></tr>`).join("") || '<tr><td colspan="3" class="muted">Tunde pole veel.</td></tr>'}</table></div>
+      <div class="card"><h2>Sissekanded (${ent.length})</h2>
+        <ul class="entries">${ent.map((x) => `<li>
+          <span class="d">${dayLabel(x.date)}</span>
+          <span class="m"><b>${esc(person(x.personId).name)}</b><span>${x.mode === "range" ? `${x.start} - ${x.end}` : x.mode === "day" ? "Terve päev" : "Pool päeva"}${x.note ? ", " + esc(x.note) : ""}</span></span>
+          <span class="h">${fmtH(x.hours)}</span></li>`).join("") || '<li class="muted">Tunde pole veel.</li>'}</ul></div>`;
+    bindReset();
+    if (editing) bindObjectForm(o);
+    const ed = main.querySelector("[data-edit]"); if (ed) ed.addEventListener("click", () => { editing = true; renderObject(id); });
+    const st = main.querySelector("[data-status]");
+    if (st) st.addEventListener("click", () => {
+      o.status = o.status === "done" ? "active" : "done"; save();
+      toast(o.status === "done" ? "Objekt on lõpetatud ja on nüüd kokkuvõttes." : "Objekt on uuesti käimas."); renderObject(id);
+    });
+  }
+
+  /* ---------- manager: how accurate were the budgets ---------- */
+  function renderSummary() {
+    const done = S.objects.filter((o) => o.status === "done");
+    const rows = done.map((o) => ({ o, b: budgetH(o), u: usedH(o), d: budgetH(o) ? (usedH(o) - budgetH(o)) / budgetH(o) * 100 : 0 }));
+    const avg = rows.length ? rows.reduce((s, r) => s + r.d, 0) / rows.length : 0;
+    const over = rows.filter((r) => r.d > 5).length, under = rows.filter((r) => r.d < -5).length, exact = rows.length - over - under;
+    main.innerHTML = `${banner()}
+      <div class="page-head"><h1>Kokkuvõte</h1></div>
+      <p class="muted" style="margin-top:-4px">Lõpetatud objektid: kui palju tunde eelarvestasime ja kui palju tegelikult kulus.</p>
+      <div class="card">
+        <div class="stats">
+          <div class="stat"><small>Keskmiselt</small><b class="${avg > 5 ? "bad" : "ok"}">${avg > 0 ? "+" : ""}${Math.round(avg)}%</b></div>
+          <div class="stat"><small>Üle eelarve</small><b class="${over ? "bad" : ""}">${over}</b></div>
+          <div class="stat"><small>Täpne või alla</small><b class="ok">${exact + under}</b></div>
+        </div>
+        <p style="margin:6px 0 0">${rows.length ? (avg > 5 ? `Tööd võtavad keskmiselt <b>${Math.round(avg)}%</b> rohkem aega kui eelarvestatud. Tasub eelarvet tõsta.` : avg < -5 ? `Tööd võtavad keskmiselt <b>${Math.round(-avg)}%</b> vähem aega kui eelarvestatud. Eelarve on pigem varuga.` : "Eelarved on keskmiselt täpsed (5% piires).") : "Lõpetatud objekte veel pole."}</p>
+      </div>
+      <div class="card"><h2>Objektide kaupa</h2>
+        <table><tr><th>Objekt</th><th class="n hide-s">Eelarve</th><th class="n">Tegelik</th><th class="n">Vahe</th></tr>
+        ${rows.map((r) => `<tr><td><a href="#/objekt/${r.o.id}">${esc(r.o.name)}</a></td><td class="n hide-s">${fmtH(r.b)}</td><td class="n">${fmtH(r.u)}</td>
+          <td class="n"><span class="${r.d > 5 ? "bad" : "ok"}">${r.d > 0 ? "+" : ""}${Math.round(r.d)}%</span></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Lõpetatud objekte pole.</td></tr>'}</table>
+        <p class="muted" style="font-size:.85rem;margin:10px 0 0">Roheline: eelarve piires või kuni 5% üle. Punane: üle 5%.</p></div>`;
+    bindReset();
+  }
+
+  if (!location.hash) location.hash = "#/" + TABS[S.role][0][0];
+  route();
+})();
+</script>
+</body>
+</html>
