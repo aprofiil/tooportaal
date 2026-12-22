@@ -903,3 +903,4 @@ body { min-height: 100vh; min-height: 100dvh; }
 .client-total > b { font-size: 1.15rem; white-space: nowrap; }
 .obj-body { padding: 0 16px 14px; }
 .obj-body h3 { font-size: .95rem; margin: 10px 0 6px; }
+.client-total-top { margin: 0 0 12px; }

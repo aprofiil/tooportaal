@@ -582,8 +582,10 @@
     const byPerson = {};
     (lines || []).forEach((x) => { byPerson[x.user_id] = (byPerson[x.user_id] || 0) + x.hours; });
     const days = new Set((lines || []).map((x) => x.work_date)).size;
+    const hasClient = !!clientKey(it.client_name);
     return `<div class="job-hours">
-      <h3>Kulunud tunnid</h3>
+      ${hasClient ? `<div class="client-total client-total-top"><span>Objekt <b>${esc(it.client_name)}</b> kokku<br><span class="small muted">kõik selle kliendi tööd (tootmine, paigaldus jne)</span></span><b>${fmtHrs(clientTotal || 0)}</b></div>` : ""}
+      <h3>${hasClient ? "Selle töö tunnid" : "Kulunud tunnid"}</h3>
       ${!tot ? `<p class="muted" style="margin:0">Töötajad pole sellele tööle veel tunde märkinud.</p>` : `
       <div class="jh-stats">
         <div><small>Kokku</small><b>${fmtHrs(tot)}</b></div>
@@ -596,7 +598,6 @@
       <details class="jh-days"><summary>Päevade kaupa</summary>
         <ul>${lines.map((x) => `<li><span>${esc(shortDay(x.work_date))}</span><span>${esc(personName(x.user_id))}, ${esc(x.start)} - ${esc(x.end)}</span><b>${fmtHrs(x.hours)}</b></li>`).join("")}</ul>
       </details>`}
-      ${clientKey(it.client_name) ? `<div class="client-total"><span>Objekt <b>${esc(it.client_name)}</b> kokku (kõik selle kliendi tööd)</span><b>${fmtHrs(clientTotal || 0)}</b></div>` : ""}
       ${it.end_date >= todayStr() ? '<p class="small muted" style="margin:8px 0 0">Töö on veel käimas või tulemas, tunde tuleb juurde, kui meeskond neid märgib.</p>' : ""}
     </div>`;
   }
@@ -613,6 +614,7 @@
     const multi = it.end_date && it.end_date !== it.work_date;
     const sub = [multi ? jobDays(it) : "", it.client_name, it.address].filter(Boolean).join(", ");
     const used = sumH((state.plan.hours || {})[it.id]);
+    const objTotal = clientKey(it.client_name) ? ((state.plan.clientTotals || {})[clientKey(it.client_name)] || 0) : 0;
     return `
       <article class="card fold${open ? " is-open" : ""}" id="w-${esc(it.id)}">
         <button type="button" class="fold-head" data-toggle="${esc(it.id)}" aria-expanded="${open}" aria-controls="wb-${esc(it.id)}">
@@ -620,7 +622,9 @@
           <span class="fold-main"><strong>${esc(it.title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>
           <span class="fold-meta">
             ${teamsOf(it).length === 1 ? `<span class="pill">${esc(teamNames(it))}</span>` : teamsOf(it).length > 1 ? `<span class="pill">${teamsOf(it).length} meeskonda</span>` : ""}
-            ${used ? `<span class="pill pill-hours" aria-label="Kulunud ${fmtHrs(used)}">${fmtHrs(used)}</span>` : ""}
+            ${clientKey(it.client_name)
+              ? (objTotal ? `<span class="pill pill-hours" title="Objekt ${esc(it.client_name)} kokku" aria-label="Objekt ${esc(it.client_name)} kokku ${fmtHrs(objTotal)}">Objekt ${fmtHrs(objTotal)}</span>` : "")
+              : (used ? `<span class="pill pill-hours" aria-label="Kulunud ${fmtHrs(used)}">${fmtHrs(used)}</span>` : "")}
             ${(it.work_files || []).length ? `<span class="count" aria-label="${it.work_files.length} faili">${CLIP}${it.work_files.length}</span>` : ""}
             ${comments.length ? `<span class="count" aria-label="${comments.length} kommentaari">${BUBBLE}${comments.length}</span>` : ""}
           </span>
