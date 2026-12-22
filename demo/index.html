@@ -81,9 +81,10 @@
   .job .what { flex: 1; min-width: 0; }
   .job .what span { display: block; color: var(--muted); font-size: .88rem; }
   .job .what span.pill { display: inline-block; font-size: .75rem; margin-top: 3px; }
-  .demo-only { border: 2px dashed var(--orange); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 14px; background: #fffaf4; }
-  .demo-only label { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 6px; }
-  .demo-only p { margin: 6px 0 0; font-size: .85rem; color: var(--muted); }
+  .userbox { display: flex; align-items: center; gap: 10px; font-size: .9rem; }
+  .userbox #whoami { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45vw; }
+  .logout { background: none; border: 1px solid #fff; color: #fff; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .part .label { display: block; margin-bottom: 4px; }
   .entries .m b { display: block; }
   .job .hrs { text-align: right; white-space: nowrap; }
@@ -119,10 +120,7 @@
 <header class="topbar">
   <div class="topbar-in">
     <a class="brand" href="#/"><img src="../assets/logo-white.png" alt="A-Profiil"><span class="t">Tööde tunnid</span><span class="demo-tag">DEMO</span></a>
-    <div class="roles" role="group" aria-label="Vaata kui">
-      <button type="button" data-role="employee">Töötaja</button>
-      <button type="button" data-role="manager">Juht</button>
-    </div>
+    <div class="userbox" id="userbox" hidden><span id="whoami"></span><button type="button" class="logout" id="logout">Logi välja</button></div>
   </div>
   <nav class="tabs" id="tabs"></nav>
 </header>
@@ -137,11 +135,11 @@
      with several jobs there is a range for each job; with none, one ordinary range.
      The employee's total counts everything; managers also see the hours per job.
      Everything stays on this device only. */
-  const KEY = "aprofiil-toode-tunnid-demo-v3";
+  const KEY = "aprofiil-toode-tunnid-demo-v4";
 
   const TEAMS = [{ id: "t1", name: "Meeskond 1" }, { id: "t2", name: "Meeskond 2" }, { id: "t3", name: "Meeskond 3" }];
   const PEOPLE = [
-    { id: "p1", name: "Andres", team: "t1" }, { id: "p2", name: "Peeter", team: "t1" },
+    { id: "p1", name: "Jaak", team: "t1" }, { id: "p2", name: "Peeter", team: "t1" },
     { id: "p3", name: "Mart", team: "t2" }, { id: "p4", name: "Kalle", team: "t2" },
     { id: "p5", name: "Siim", team: "t3" }, { id: "p6", name: "Toomas", team: "t3" },
   ];
@@ -169,6 +167,9 @@
       { id: "j4", title: "Klaasvaheseinad", client: "Lepp OÜ, kontor", teams: ["t2"], from: L(3), to: L(3) },
       { id: "j3", title: "Rõdu klaasimine", client: "Eraklient, Kadriorg", teams: ["t1"], from: L(3), to: L(4) },
       { id: "j5", title: "Terrassi katus", client: "Saar OÜ, Viimsi", teams: ["t3"], from: T(0), to: T(2) },
+      // Today Meeskond 1 (Jaak, Peeter) has two jobs: one that continues tomorrow, one just for today.
+      { id: "j7", title: "Talveaia paigaldus", client: "Kuusk OÜ, Haabersti", teams: ["t1"], from: today, to: addDays(today, 1) },
+      { id: "j8", title: "Terrassiklaaside hooldus", client: "Eraklient, Viimsi", teams: ["t1"], from: today, to: today },
     ];
     const days = [];
     const day = (p, date, parts, note) => days.push({ id: uid(), personId: p, date, note: note || "",
@@ -190,7 +191,7 @@
       });
     }
     ["p5", "p6"].forEach((p) => day(p, T(0), [["j5", "08:00", "17:30"]]));
-    return { jobs, days, role: "employee", me: "p1", month: today.slice(0, 7) };
+    return { jobs, days, role: null, me: null, month: today.slice(0, 7) };
   }
 
   let S;
@@ -240,31 +241,50 @@
     manager: [["plaan", "Tööplaan"], ["kokkuvote", "Kokkuvõte"]],
   };
   function route() {
+    const box = document.getElementById("userbox"), tabsEl = document.getElementById("tabs");
+    if (!S.me) { box.hidden = true; tabsEl.innerHTML = ""; renderLogin(); window.scrollTo(0, 0); return; }
+    box.hidden = false;
+    document.getElementById("whoami").textContent = S.role === "manager" ? "Juht" : person(S.me).name + ", " + team(person(S.me).team).name;
     const [page, arg] = location.hash.replace(/^#\/?/, "").split("/");
     const tabs = TABS[S.role];
     const cur = tabs.some((t) => t[0] === page) || (page === "too" && S.role === "manager") ? page : tabs[0][0];
-    document.querySelectorAll("[data-role]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.role === S.role)));
-    document.getElementById("tabs").innerHTML = tabs.map(([k, t]) => `<a href="#/${k}"${k === cur || (cur === "too" && k === "plaan") ? ' aria-current="page"' : ""}>${t}</a>`).join("");
+    tabsEl.innerHTML = tabs.map(([k, t]) => `<a href="#/${k}"${k === cur || (cur === "too" && k === "plaan") ? ' aria-current="page"' : ""}>${t}</a>`).join("");
     ({ tunnid: renderHours, kalender: renderTeamJobs, plaan: renderPlan, too: () => renderJob(arg), kokkuvote: renderSummary })[cur]();
     window.scrollTo(0, 0);
   }
-  document.querySelectorAll("[data-role]").forEach((b) => b.addEventListener("click", () => { S.role = b.dataset.role; save(); location.hash = "#/" + TABS[S.role][0][0]; route(); }));
+  document.getElementById("logout").addEventListener("click", () => { S.me = null; S.role = null; save(); location.hash = "#/"; route(); });
+
+  // Demo log-in: pick who to be. In the real app this is the normal e-mail and password log-in.
+  function renderLogin() {
+    const byTeam = TEAMS.map((t) => ({ t, people: PEOPLE.filter((p) => p.team === t.id) }));
+    main.innerHTML = `
+      <div class="card" style="max-width:520px;margin:10px auto">
+        <h1>Logi sisse</h1>
+        <p class="muted" style="margin-top:0">Päris äpis logid sisse oma e-posti ja parooliga. Demos vali lihtsalt, kellena sisse logid. Pärast seda näed äppi täpselt selle inimese silmadega.</p>
+        <div class="info" style="margin-bottom:14px"><b>Proovi näiteks Jaagu kontoga:</b> tema Meeskond 1-l (Jaak ja Peeter) on täna kalendris kaks tööd, talveaia paigaldus ja terrassiklaaside hooldus.</div>
+        ${byTeam.map(({ t, people }) => `<h3 style="margin:14px 0 6px">${esc(t.name)}</h3>
+          <div class="login-grid">${people.map((p) => `<button type="button" class="btn ${p.id === "p1" ? "" : "btn-sec"}" data-login="${p.id}">${esc(p.name)}</button>`).join("")}</div>`).join("")}
+        <h3 style="margin:18px 0 6px">Juhtkond</h3>
+        <div class="login-grid"><button type="button" class="btn btn-sec" data-login="boss">Juht</button></div>
+        <p class="small muted" style="margin:16px 0 0">Andmed on näidised ja jäävad ainult sellesse seadmesse. <button class="link" data-reset>Alusta demo algusest</button></p>
+      </div>`;
+    bindReset();
+    main.querySelectorAll("[data-login]").forEach((b) => b.addEventListener("click", () => {
+      S.me = b.dataset.login; S.role = S.me === "boss" ? "manager" : "employee"; save();
+      location.hash = "#/" + TABS[S.role][0][0]; route();
+    }));
+  }
   window.addEventListener("hashchange", route);
 
   const banner = () => `<div class="banner"><strong>See on demo.</strong> Töötaja valib kuupäeva ja märgib kellaajad. Kui tema meeskonnal on sel päeval mitu tööd, märgib ta iga töö jaoks oma vahemiku. Juht näeb töötaja kogutunde ja eraldi, kui palju igale tööle kulus. Andmed on näidised ja jäävad ainult sellesse seadmesse.
-    <br><button class="link" data-reset>Alusta demo algusest</button></div>`;
+    <br><button class="link" data-reset>Alusta demo algusest</button> (logib ka välja)</div>`;
   function bindReset() {
     const r = main.querySelector("[data-reset]");
     if (r) r.addEventListener("click", () => {
       if (!confirm("Kas kustutada demo muudatused ja alustada näidisandmetega uuesti?")) return;
-      const role = S.role; S = seed(); S.role = role; save(); toast("Demo on algusest."); route();
+      S = seed(); save(); toast("Demo on algusest."); location.hash = "#/"; route();
     });
   }
-  // Only in the demo: lets one phone try different employees. In the real app the login decides this.
-  const whoSelect = () => `<div class="demo-only"><label for="who"><span class="demo-tag">AINULT DEMOS</span> Vali, kelle nimel proovid</label>
-    <select id="who">${PEOPLE.map((p) => `<option value="${p.id}" ${p.id === S.me ? "selected" : ""}>${p.name} (${team(p.team).name})</option>`).join("")}</select>
-    <p>Päris äpis seda valikut pole: äpp teab sisselogimisest, kes sa oled ja mis meeskonnas.</p></div>`;
-  function bindWho(again) { document.getElementById("who").addEventListener("change", (e) => { S.me = e.target.value; save(); again(); }); }
 
   /* ---------- employee: a time range per job on that day ---------- */
   let pickedDate = today;
@@ -273,7 +293,6 @@
     const mine = S.days.filter((d) => d.personId === S.me).sort((a, b) => b.date.localeCompare(a.date));
     main.innerHTML = `${banner()}
       <div class="page-head"><h1>Töötunnid</h1></div>
-      ${whoSelect()}
       <form class="card" id="f" novalidate>
         <h2>Lisa tunnid</h2>
         <div class="err" id="err" hidden></div>
@@ -287,7 +306,7 @@
         <ul class="entries">${mine.map((d) => `<li><span class="d">${dayLabel(d.date)}</span>
           <span class="m">${d.parts.map((x) => `<b>${esc(jobTitle(x.jobId))}</b><span>${x.start} - ${x.end}, ${fmtH(x.hours)}</span>`).join("")}${d.note ? `<span>${esc(d.note)}</span>` : ""}</span>
           <span class="h">${fmtH(dayTotal(d))}</span><button class="link" data-del="${d.id}">Kustuta</button></li>`).join("") || '<li class="muted">Tunde pole veel.</li>'}</ul></div>`;
-    bindReset(); bindWho(renderHours);
+    bindReset();
 
     const f = document.getElementById("f"), dEl = document.getElementById("date"), rows = document.getElementById("rows");
     let extraOther = false;
@@ -361,11 +380,10 @@
     const list = S.jobs.filter((j) => j.teams.includes(me.team)).sort((a, b) => b.from.localeCompare(a.from));
     main.innerHTML = `${banner()}
       <div class="page-head"><h1>Meeskonna tööd</h1></div>
-      ${whoSelect()}
       <p class="muted" style="margin-top:-4px">Päris äpis näed neid oma kalendris. Siin on need nimekirjana.</p>
       ${list.map((j) => `<div class="card job"><span class="when">${range(j).replace(" kuni ", "<br>kuni ")}</span>
         <span class="what"><b>${esc(j.title)}</b> ${status(j)}<span>${esc(j.client)}</span></span></div>`).join("") || '<div class="card muted">Sinu meeskonnale pole töid märgitud.</div>'}`;
-    bindReset(); bindWho(renderTeamJobs);
+    bindReset();
   }
 
   /* ---------- manager: work plan with hours per job ---------- */
@@ -518,7 +536,7 @@
     });
   }
 
-  if (!location.hash) location.hash = "#/" + TABS[S.role][0][0];
+  if (!location.hash && S.role) location.hash = "#/" + TABS[S.role][0][0];
   route();
 })();
 </script>
